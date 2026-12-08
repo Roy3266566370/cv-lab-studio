@@ -1,0 +1,1988 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="optical">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CV 视觉算法可视化平台 · 浅色科技风主题对比原型</title>
+  <style>
+    /* =========================================================
+       1. 核心设计变量（三套浅色 CV 科技风完整 Token）
+       ========================================================= */
+    :root {
+      --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+
+      /* 全局统一 CV 语义色（跨主题保持清晰认知） */
+      --sem-inlier: #059669;
+      --sem-outlier: #E11D48;
+      --sem-anchor: #D97706;
+      --sem-mask: #7C3AED;
+    }
+
+    /* ---------- 方案 A：精密光学实验室 (Optical Lab) ---------- */
+    [data-theme="optical"] {
+      --bg-page: #F4F7FB;
+      --bg-surface: #FFFFFF;
+      --bg-surface-alt: #EEF3F9;
+      --bg-glass: rgba(255, 255, 255, 0.82);
+      --bg-stage-light: #EAF0F7;
+      --bg-stage-dark: #0F172A;
+
+      --text-primary: #0F172A;
+      --text-secondary: #475569;
+      --text-muted: #64748B;
+
+      --border-subtle: #DCE4F0;
+      --border-strong: #CBD5E1;
+
+      --accent-primary: #2563EB;
+      --accent-primary-soft: rgba(37, 99, 235, 0.09);
+      --accent-secondary: #0891B2;
+      --accent-secondary-soft: rgba(8, 145, 178, 0.10);
+      --accent-gradient: linear-gradient(90deg, #EF4444 0%, #10B981 50%, #2563EB 100%);
+      --btn-gradient: linear-gradient(135deg, #2563EB 0%, #0891B2 100%);
+
+      --radius-card: 14px;
+      --radius-inner: 10px;
+      --radius-pill: 999px;
+
+      --shadow-card: 0 8px 26px -14px rgba(15, 23, 42, 0.12), 0 1px 3px rgba(15, 23, 42, 0.04);
+      --shadow-hover: 0 16px 34px -14px rgba(37, 99, 235, 0.18), 0 2px 6px rgba(15, 23, 42, 0.05);
+
+      --bracket-opacity: 1;
+      --blueprint-ticks: 0;
+      --prism-aura: 0;
+      --card-blur: 10px;
+      --divider-style: solid;
+    }
+
+    /* ---------- 方案 B：镜头镀膜 (Spectral Glass) ---------- */
+    [data-theme="spectral"] {
+      --bg-page: #FAFBFD;
+      --bg-surface: rgba(255, 255, 255, 0.78);
+      --bg-surface-alt: rgba(241, 245, 255, 0.72);
+      --bg-glass: rgba(255, 255, 255, 0.68);
+      --bg-stage-light: #F3F6FC;
+      --bg-stage-dark: #11162B;
+
+      --text-primary: #111827;
+      --text-secondary: #4B5563;
+      --text-muted: #6B7280;
+
+      --border-subtle: rgba(148, 163, 184, 0.28);
+      --border-strong: rgba(99, 102, 241, 0.35);
+
+      --accent-primary: #4F46E5;
+      --accent-primary-soft: rgba(79, 70, 229, 0.09);
+      --accent-secondary: #06B6D4;
+      --accent-secondary-soft: rgba(6, 182, 212, 0.11);
+      --accent-gradient: linear-gradient(90deg, #06B6D4 0%, #6366F1 50%, #EC4899 100%);
+      --btn-gradient: linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%);
+
+      --radius-card: 20px;
+      --radius-inner: 14px;
+      --radius-pill: 999px;
+
+      --shadow-card: 0 14px 36px -16px rgba(79, 70, 229, 0.14), 0 1px 2px rgba(15, 23, 42, 0.03);
+      --shadow-hover: 0 22px 44px -14px rgba(79, 70, 229, 0.22), 0 0 0 1px rgba(99, 102, 241, 0.25);
+
+      --bracket-opacity: 0.35;
+      --blueprint-ticks: 0;
+      --prism-aura: 1;
+      --card-blur: 18px;
+      --divider-style: solid;
+    }
+
+    /* ---------- 方案 C：机器视觉标定蓝图 (Metrology Blueprint) ---------- */
+    [data-theme="blueprint"] {
+      --bg-page: #EDF2F7;
+      --bg-surface: #FFFFFF;
+      --bg-surface-alt: #E5EDF5;
+      --bg-glass: rgba(248, 250, 252, 0.92);
+      --bg-stage-light: #E6EEF6;
+      --bg-stage-dark: #0B192C;
+
+      --text-primary: #0B1F3A;
+      --text-secondary: #334E68;
+      --text-muted: #526D82;
+
+      --border-subtle: #B8C7D9;
+      --border-strong: #0F4C81;
+
+      --accent-primary: #0F4C81;
+      --accent-primary-soft: rgba(15, 76, 129, 0.09);
+      --accent-secondary: #EA580C;
+      --accent-secondary-soft: rgba(234, 88, 12, 0.11);
+      --accent-gradient: linear-gradient(90deg, #0F4C81 0%, #0284C7 65%, #EA580C 100%);
+      --btn-gradient: linear-gradient(135deg, #0F4C81 0%, #0284C7 100%);
+
+      --radius-card: 5px;
+      --radius-inner: 4px;
+      --radius-pill: 4px;
+
+      --shadow-card: 3px 3px 0px rgba(15, 76, 129, 0.08);
+      --shadow-hover: 4px 4px 0px rgba(15, 76, 129, 0.18);
+
+      --bracket-opacity: 0;
+      --blueprint-ticks: 1;
+      --prism-aura: 0;
+      --card-blur: 4px;
+      --divider-style: dashed;
+    }
+
+    /* =========================================================
+       2. 基础排版与背景肌理
+       ========================================================= */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      line-height: 1.55;
+      min-height: 100vh;
+      overflow-x: hidden;
+      transition: background-color 0.35s ease, color 0.35s ease;
+      position: relative;
+    }
+
+    /* 方案 A：传感器微点阵背景 */
+    [data-theme="optical"] body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image: radial-gradient(rgba(15, 23, 42, 0.11) 1px, transparent 1px);
+      background-size: 24px 24px;
+      opacity: 0.55;
+    }
+
+    /* 方案 B：镜头镀膜棱镜弥散光晕 */
+    .prism-bg {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: var(--prism-aura);
+      transition: opacity 0.45s ease;
+      background:
+        radial-gradient(680px 380px at 14% 6%, rgba(103, 232, 249, 0.24), transparent 65%),
+        radial-gradient(700px 420px at 86% 8%, rgba(165, 180, 252, 0.26), transparent 65%),
+        radial-gradient(520px 320px at 52% 2%, rgba(244, 114, 182, 0.14), transparent 70%);
+    }
+
+    /* 方案 C：双层精密工程蓝图网格 */
+    [data-theme="blueprint"] body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(to right, rgba(15, 76, 129, 0.085) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 76, 129, 0.085) 1px, transparent 1px),
+        linear-gradient(to right, rgba(15, 76, 129, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(15, 76, 129, 0.04) 1px, transparent 1px);
+      background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* =========================================================
+       3. 顶部主题切换导航栏（悬浮玻璃）
+       ========================================================= */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--bg-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px var(--divider-style) var(--border-subtle);
+      transition: all 0.35s ease;
+    }
+
+    .topbar-spectrum {
+      height: 2px;
+      width: 100%;
+      background: var(--accent-gradient);
+      opacity: 0.9;
+    }
+
+    .topbar-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-inner);
+      background: var(--btn-gradient);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 700;
+      font-size: 14px;
+      position: relative;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .theme-switcher {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px;
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+    }
+
+    .theme-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 14px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.22s ease;
+      font-family: var(--font-sans);
+    }
+
+    .theme-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .theme-btn.active {
+      background: var(--bg-surface);
+      color: var(--accent-primary);
+      border-color: var(--border-subtle);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+
+    .theme-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+    }
+
+    .kbd-hint {
+      font-size: 11px;
+      color: var(--text-muted);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      padding: 4px 9px;
+      border-radius: var(--radius-pill);
+    }
+
+    /* =========================================================
+       4. 主容器与交互式 CV Hero 区
+       ========================================================= */
+    .container {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 24px 72px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-card {
+      position: relative;
+      overflow: hidden;
+      background: var(--bg-surface);
+      backdrop-filter: blur(var(--card-blur));
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      padding: 36px 36px 32px;
+      margin-bottom: 28px;
+      transition: all 0.35s ease;
+    }
+
+    #heroCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      opacity: 0.9;
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      grid-template-columns: 1.35fr 0.9fr;
+      gap: 28px;
+      align-items: center;
+    }
+
+    @media (max-width: 920px) {
+      .hero-content { grid-template-columns: 1fr; }
+    }
+
+    .theme-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-primary-soft);
+      color: var(--accent-primary);
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 14px;
+      border: 1px solid rgba(37, 99, 235, 0.14);
+    }
+
+    .hero-title {
+      font-size: clamp(26px, 3vw, 36px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.22;
+      margin-bottom: 12px;
+    }
+
+    .hero-title span {
+      background: var(--btn-gradient);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .hero-desc {
+      font-size: 14.5px;
+      color: var(--text-secondary);
+      max-width: 620px;
+      margin-bottom: 20px;
+    }
+
+    .hero-traits {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .trait-chip {
+      font-size: 12px;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .hero-hud-box {
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      border: 1px var(--divider-style) var(--border-subtle);
+      border-radius: var(--radius-inner);
+      padding: 16px 18px;
+      position: relative;
+    }
+
+    .hud-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--text-muted);
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+      border-bottom: 1px var(--divider-style) var(--border-subtle);
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--sem-inlier);
+      margin-right: 6px;
+      box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.18);
+    }
+
+    .hud-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .hud-metric {
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: calc(var(--radius-inner) - 2px);
+      padding: 10px 12px;
+    }
+
+    .hud-metric-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .hud-metric-val {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    /* ---------- 取景器四角标 (方案 A 核心基因) ---------- */
+    .vf-corners {
+      position: relative;
+    }
+
+    .vf-corners::before,
+    .vf-corners::after,
+    .vf-corners > .vf-b::before,
+    .vf-corners > .vf-b::after {
+      content: "";
+      position: absolute;
+      width: 11px;
+      height: 11px;
+      border-color: var(--accent-primary);
+      border-style: solid;
+      pointer-events: none;
+      opacity: var(--bracket-opacity);
+      transition: transform 0.25s ease, opacity 0.3s ease, border-color 0.3s ease;
+    }
+
+    .vf-corners::before { top: 8px; left: 8px; border-width: 1.6px 0 0 1.6px; }
+    .vf-corners::after { top: 8px; right: 8px; border-width: 1.6px 1.6px 0 0; }
+    .vf-corners > .vf-b::before { bottom: 8px; left: 8px; border-width: 0 0 1.6px 1.6px; }
+    .vf-corners > .vf-b::after { bottom: 8px; right: 8px; border-width: 0 1.6px 1.6px 0; }
+
+    .vf-corners:hover::before { transform: translate(2px, 2px); }
+    .vf-corners:hover::after { transform: translate(-2px, 2px); }
+    .vf-corners:hover > .vf-b::before { transform: translate(2px, -2px); }
+    .vf-corners:hover > .vf-b::after { transform: translate(-2px, -2px); }
+
+    /* ---------- 蓝图十字定位标记 (方案 C 核心基因) ---------- */
+    .bp-cross {
+      position: absolute;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 1;
+      color: var(--accent-primary);
+      opacity: var(--blueprint-ticks);
+      pointer-events: none;
+      user-select: none;
+      transition: opacity 0.3s ease;
+    }
+    .bp-tl { top: 5px; left: 7px; }
+    .bp-tr { top: 5px; right: 7px; }
+    .bp-bl { bottom: 5px; left: 7px; }
+    .bp-br { bottom: 5px; right: 7px; }
+
+    /* =========================================================
+       5. 交互式算法解剖台预览区（最核心展示）
+       ========================================================= */
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin: 28px 0 14px;
+      flex-wrap: wrap;
+    }
+
+    .section-title {
+      font-size: 18px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .section-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-secondary-soft);
+      color: var(--accent-secondary);
+    }
+
+    .section-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .workbench {
+      background: var(--bg-surface);
+      backdrop-filter: blur(var(--card-blur));
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+      transition: all 0.35s ease;
+    }
+
+    /* 顶部步骤播放器 */
+    .stepper-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 20px;
+      background: var(--bg-surface-alt);
+      border-bottom: 1px var(--divider-style) var(--border-subtle);
+      flex-wrap: wrap;
+    }
+
+    .steps-list {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .step-pill {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-secondary);
+      padding: 6px 13px;
+      border-radius: var(--radius-pill);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.2s ease;
+      font-family: var(--font-sans);
+    }
+
+    .step-pill .step-num {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--bg-surface-alt);
+      color: var(--text-muted);
+      font-size: 11px;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-pill.active {
+      border-color: var(--accent-primary);
+      background: var(--accent-primary-soft);
+      color: var(--accent-primary);
+    }
+
+    .step-pill.active .step-num {
+      background: var(--accent-primary);
+      color: #fff;
+    }
+
+    .stepper-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .action-btn {
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+      font-family: var(--font-sans);
+    }
+
+    .action-btn:hover {
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
+    }
+
+    .action-btn.primary {
+      background: var(--btn-gradient);
+      border-color: transparent;
+      color: #fff;
+    }
+
+    .action-btn.primary:hover {
+      opacity: 0.92;
+      color: #fff;
+    }
+
+    .toggle-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .toggle-wrap input {
+      accent-color: var(--accent-primary);
+      cursor: pointer;
+    }
+
+    /* 解剖台主栅格 */
+    .workbench-body {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      min-height: 410px;
+    }
+
+    @media (max-width: 960px) {
+      .workbench-body { grid-template-columns: 1fr; }
+    }
+
+    /* 中央视觉舞台 */
+    .stage-panel {
+      padding: 20px;
+      border-right: 1px var(--divider-style) var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    @media (max-width: 960px) {
+      .stage-panel { border-right: none; border-bottom: 1px var(--divider-style) var(--border-subtle); }
+    }
+
+    .stage-viewport {
+      position: relative;
+      border-radius: var(--radius-inner);
+      background: var(--bg-stage-light);
+      border: 1px solid var(--border-subtle);
+      padding: 28px 18px 18px 34px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 325px;
+      transition: background-color 0.35s ease, border-color 0.35s ease;
+      overflow: hidden;
+    }
+
+    /* 外浅内暗：局部光学暗室模式 */
+    .stage-viewport.dark-slot {
+      background: var(--bg-stage-dark);
+      border-color: rgba(148, 163, 184, 0.25);
+    }
+
+    /* 像素刻度尺 */
+    .ruler-x {
+      position: absolute;
+      top: 0;
+      left: 34px;
+      right: 18px;
+      height: 22px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      color: var(--text-muted);
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.32);
+      padding: 0 4px;
+    }
+
+    .ruler-y {
+      position: absolute;
+      top: 28px;
+      bottom: 18px;
+      left: 0;
+      width: 28px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9.5px;
+      color: var(--text-muted);
+      border-right: 1px dashed rgba(148, 163, 184, 0.32);
+      padding: 4px 0;
+    }
+
+    .stage-viewport.dark-slot .ruler-x,
+    .stage-viewport.dark-slot .ruler-y {
+      color: #94A3B8;
+      border-color: rgba(148, 163, 184, 0.22);
+    }
+
+    #cvCanvas {
+      width: 100%;
+      max-width: 560px;
+      aspect-ratio: 16 / 10;
+      border-radius: calc(var(--radius-inner) - 4px);
+      cursor: crosshair;
+      display: block;
+      box-shadow: 0 10px 26px -12px rgba(15, 23, 42, 0.35);
+    }
+
+    /* 悬浮 HUD 像素探针胶囊 */
+    .probe-hud {
+      position: absolute;
+      right: 14px;
+      bottom: 12px;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.86);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      color: #0F172A;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: none;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+    }
+
+    .stage-viewport.dark-slot .probe-hud {
+      background: rgba(15, 23, 42, 0.82);
+      color: #E2E8F0;
+      border-color: rgba(148, 163, 184, 0.28);
+    }
+
+    .swatch-mini {
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      border: 1px solid rgba(0, 0, 0, 0.2);
+      display: inline-block;
+    }
+
+    .stage-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* 右侧控制与原理面板 */
+    .inspector-panel {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .panel-block {
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-inner);
+      padding: 14px;
+    }
+
+    .block-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .control-row {
+      margin-bottom: 12px;
+    }
+    .control-row:last-child { margin-bottom: 0; }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12.5px;
+      margin-bottom: 5px;
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent-primary);
+      cursor: pointer;
+    }
+
+    .matrix-box {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      margin-top: 6px;
+    }
+
+    .matrix-cell {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 4px;
+      text-align: center;
+      padding: 5px 2px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .matrix-cell.hi {
+      background: var(--accent-primary-soft);
+      border-color: var(--accent-primary);
+      color: var(--accent-primary);
+    }
+
+    .formula-card {
+      background: var(--bg-surface);
+      border-left: 3px solid var(--accent-primary);
+      border-top: 1px solid var(--border-subtle);
+      border-right: 1px solid var(--border-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      border-radius: 0 var(--radius-inner) var(--radius-inner) 0;
+      padding: 11px 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .formula-code {
+      margin-top: 6px;
+      padding: 7px 9px;
+      border-radius: 6px;
+      background: var(--bg-surface-alt);
+      font-size: 11.5px;
+      color: var(--accent-primary);
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+
+    .mini-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .mini-stat {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: calc(var(--radius-inner) - 2px);
+      padding: 8px 10px;
+    }
+
+    .mini-stat-k { font-size: 10.5px; color: var(--text-muted); }
+    .mini-stat-v { font-size: 14px; font-weight: 700; color: var(--text-primary); margin-top: 2px; }
+
+    /* =========================================================
+       6. 课程模块卡片网格预览
+       ========================================================= */
+    .modules-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    @media (max-width: 960px) {
+      .modules-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 620px) {
+      .modules-grid { grid-template-columns: 1fr; }
+    }
+
+    .module-card {
+      background: var(--bg-surface);
+      backdrop-filter: blur(var(--card-blur));
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-card);
+      padding: 20px;
+      box-shadow: var(--shadow-card);
+      transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .module-card:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-hover);
+      border-color: var(--accent-primary);
+    }
+
+    .mod-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .mod-id {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent-primary);
+      background: var(--accent-primary-soft);
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+    }
+
+    .mod-engine {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .mod-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .mod-desc {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .mod-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .mod-tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+
+    /* 方案 C 专属棋盘格标定微装饰 */
+    .checker-badge {
+      width: 18px;
+      height: 18px;
+      background-image: conic-gradient(#0F4C81 90deg, transparent 90deg 180deg, #0F4C81 180deg 270deg, transparent 270deg);
+      background-size: 9px 9px;
+      border: 1px solid #0F4C81;
+      opacity: var(--blueprint-ticks);
+      transition: opacity 0.3s ease;
+    }
+
+    /* =========================================================
+       7. 底部色板与视觉特征速览条
+       ========================================================= */
+    .palette-bar {
+      margin-top: 28px;
+      background: var(--bg-surface);
+      backdrop-filter: blur(var(--card-blur));
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-card);
+      padding: 18px 22px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .swatches {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .swatch-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: var(--radius-inner);
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      font-size: 11.5px;
+    }
+
+    .swatch-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1px solid rgba(15, 23, 42, 0.14);
+    }
+  </style>
+</head>
+<body>
+  <div class="prism-bg"></div>
+
+  <!-- 顶部切换栏 -->
+  <header class="topbar">
+    <div class="topbar-spectrum"></div>
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon mono">CV</div>
+        <div>
+          <div class="brand-title">CV-Lab Studio · 视觉主题对比台</div>
+          <div class="brand-sub">纯前端计算机视觉算法过程可视化 · 浅色科技风三套方案实景预览</div>
+        </div>
+      </div>
+
+      <div class="theme-switcher" role="tablist" aria-label="视觉主题切换">
+        <button class="theme-btn active" data-set-theme="optical" onclick="setTheme('optical')">
+          <span class="theme-dot" style="background:#2563EB"></span>
+          方案 A · 精密光学实验室
+        </button>
+        <button class="theme-btn" data-set-theme="spectral" onclick="setTheme('spectral')">
+          <span class="theme-dot" style="background:linear-gradient(135deg,#06B6D4,#6366F1,#EC4899)"></span>
+          方案 B · 镜头镀膜
+        </button>
+        <button class="theme-btn" data-set-theme="blueprint" onclick="setTheme('blueprint')">
+          <span class="theme-dot" style="background:#0F4C81"></span>
+          方案 C · 标定蓝图
+        </button>
+      </div>
+
+      <div class="kbd-hint mono">快捷键：按 1 / 2 / 3 秒切对比</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero 交互区 -->
+    <section class="hero-card vf-corners" id="heroCard">
+      <span class="vf-b"></span>
+      <span class="bp-cross bp-tl">+</span>
+      <span class="bp-cross bp-tr">+</span>
+      <span class="bp-cross bp-bl">+</span>
+      <span class="bp-cross bp-br">+</span>
+
+      <canvas id="heroCanvas"></canvas>
+
+      <div class="hero-content">
+        <div>
+          <div class="theme-badge mono" id="themeBadge">OPTICAL LAB · 推荐方案</div>
+          <h1 class="hero-title" id="heroTitle">
+            <span>精密光学实验室</span>：清透冰瓷灰与相机取景器语言
+          </h1>
+          <p class="hero-desc" id="heroDesc">
+            以微冷冰瓷灰（#F4F7FB）为传感器点阵底板，结合极细相机取景器角标、RGB 三通道光谱微线条与“外浅内暗”局部光学观察窗。既满足教室投影高亮度环境下的绝对清晰，又自带科研级精密仪器科技感。
+          </p>
+          <div class="hero-traits" id="heroTraits">
+            <span class="trait-chip">传感器点阵底纹</span>
+            <span class="trait-chip">取景器角标 ⌜ ⌝ ⌞ ⌟</span>
+            <span class="trait-chip">RGB 三通道微光带</span>
+            <span class="trait-chip">外浅内暗观察窗</span>
+          </div>
+        </div>
+
+        <div class="hero-hud-box">
+          <div class="hud-header mono">
+            <span><span class="live-dot"></span>VIEWFINDER HUD · 移动鼠标测试特征点连线</span>
+            <span id="hudThemeCode">THEME::A</span>
+          </div>
+          <div class="hud-grid mono">
+            <div class="hud-metric">
+              <div class="hud-metric-label">CURSOR XY</div>
+              <div class="hud-metric-val" id="heroMousePos">000, 000</div>
+            </div>
+            <div class="hud-metric">
+              <div class="hud-metric-label">ACTIVE LINKS</div>
+              <div class="hud-metric-val" id="heroLinksCount">04 matches</div>
+            </div>
+            <div class="hud-metric">
+              <div class="hud-metric-label">PROJECTION READABILITY</div>
+              <div class="hud-metric-val" style="color:var(--sem-inlier)">HIGH · 98%</div>
+            </div>
+            <div class="hud-metric">
+              <div class="hud-metric-label">RENDER ENGINE</div>
+              <div class="hud-metric-val">PURE FRONTEND</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 交互式算法解剖台实战预览 -->
+    <div class="section-head">
+      <div>
+        <div class="section-title">
+          算法过程解剖台 · 真实交互效果预览
+          <span class="section-tag mono">LIVE CANVAS DEMO</span>
+        </div>
+        <div class="section-sub">点击下方步骤、移动鼠标探查像素值，或拖动参数滑块，直观感受三种风格在真实算法演示中的视觉表现</div>
+      </div>
+    </div>
+
+    <section class="workbench vf-corners">
+      <span class="vf-b"></span>
+      <!-- 步骤条 -->
+      <div class="stepper-bar">
+        <div class="steps-list">
+          <button class="step-pill active" data-step="0" onclick="setStep(0)">
+            <span class="step-num mono">1</span>原图与像素采样
+          </button>
+          <button class="step-pill" data-step="1" onclick="setStep(1)">
+            <span class="step-num mono">2</span>3×3 卷积滑窗动画
+          </button>
+          <button class="step-pill" data-step="2" onclick="setStep(2)">
+            <span class="step-num mono">3</span>Sobel 梯度与阈值
+          </button>
+          <button class="step-pill" data-step="3" onclick="setStep(3)">
+            <span class="step-num mono">4</span>目标框与 NMS 过滤
+          </button>
+        </div>
+
+        <div class="stepper-actions">
+          <label class="toggle-wrap" title="对比浅色画布与嵌入式暗室观察窗">
+            <input type="checkbox" id="darkSlotToggle" checked onchange="toggleDarkSlot()" />
+            外浅内暗观察窗
+          </label>
+          <button class="action-btn primary" id="playBtn" onclick="togglePlay()">⏸ 暂停动画</button>
+        </div>
+      </div>
+
+      <!-- 主舞台 + 控制面板 -->
+      <div class="workbench-body">
+        <div class="stage-panel">
+          <div class="stage-viewport dark-slot" id="stageViewport">
+            <div class="ruler-x mono">
+              <span>0px</span><span>80</span><span>160</span><span>240</span><span>320px</span>
+            </div>
+            <div class="ruler-y mono">
+              <span>0</span><span>50</span><span>100</span><span>150</span><span>200</span>
+            </div>
+
+            <canvas id="cvCanvas" width="320" height="200"></canvas>
+
+            <div class="probe-hud mono" id="probeHud">
+              <span class="swatch-mini" id="probeSwatch" style="background:#2563EB"></span>
+              <span id="probeText">XY(160, 100) · RGB(37, 99, 235) · G:102</span>
+            </div>
+          </div>
+
+          <div class="stage-caption">
+            <span id="stageHint">提示：在画布上移动鼠标查看实时像素探针；切换右上角「外浅内暗观察窗」可对比纯浅色与局部暗室质感。</span>
+            <span class="mono" style="color:var(--accent-primary)">320 × 200 · 60 FPS</span>
+          </div>
+        </div>
+
+        <aside class="inspector-panel">
+          <div class="panel-block">
+            <div class="block-title">
+              <span>核心参数调节</span>
+              <span class="mono" style="color:var(--accent-primary)" id="stepModeTag">STEP 1/4</span>
+            </div>
+
+            <div class="control-row">
+              <div class="control-label">
+                <span>边缘梯度阈值（Step 3 生效）</span>
+                <span class="mono" id="edgeThreshVal">58</span>
+              </div>
+              <input type="range" id="edgeThresh" min="15" max="160" value="58" oninput="onParamChange()" />
+            </div>
+
+            <div class="control-row">
+              <div class="control-label">
+                <span>NMS IoU 抑制阈值（Step 4 生效）</span>
+                <span class="mono" id="iouThreshVal">0.45</span>
+              </div>
+              <input type="range" id="iouThresh" min="15" max="85" value="45" oninput="onParamChange()" />
+            </div>
+          </div>
+
+          <div class="panel-block">
+            <div class="block-title">
+              <span id="matrixTitle">当前 3×3 局部采样窗口（Gray）</span>
+              <span class="mono" style="color:var(--accent-secondary)" id="convOutTag">OUT = 102</span>
+            </div>
+            <div class="matrix-box mono" id="matrixGrid">
+              <div class="matrix-cell">42</div><div class="matrix-cell">58</div><div class="matrix-cell">91</div>
+              <div class="matrix-cell">64</div><div class="matrix-cell hi">128</div><div class="matrix-cell">184</div>
+              <div class="matrix-cell">72</div><div class="matrix-cell">140</div><div class="matrix-cell">210</div>
+            </div>
+          </div>
+
+          <div class="formula-card">
+            <div style="font-weight:700; color:var(--text-primary); margin-bottom:2px;" id="formulaTitle">
+              像素矩阵与灰度映射
+            </div>
+            <div id="formulaDesc">将传感器采样的 RGB 三通道加权映射为亮度强度，作为滤波、边缘与特征提取的输入张量。</div>
+            <div class="formula-code mono" id="formulaCode">I(x,y) = 0.299·R + 0.587·G + 0.114·B</div>
+          </div>
+
+          <div class="mini-stats mono">
+            <div class="mini-stat">
+              <div class="mini-stat-k" id="stat1K">通道维度</div>
+              <div class="mini-stat-v" id="stat1V">320×200×3</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-k" id="stat2K">实时状态</div>
+              <div class="mini-stat-v" style="color:var(--sem-inlier)" id="stat2V">REALTIME</div>
+            </div>
+            <div class="mini-stat">
+              <div class="mini-stat-k" id="stat3K">响应指标</div>
+              <div class="mini-stat-v" id="stat3V">1.2 ms</div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 课程模块卡片风格预览 -->
+    <div class="section-head">
+      <div>
+        <div class="section-title">
+          课程模块卡片样式预览
+          <span class="section-tag mono">6 MODULES ATLAS</span>
+        </div>
+        <div class="section-sub">悬停卡片观察不同风格的边界动效：方案 A 取景器对焦内收 / 方案 B 棱镜柔光浮起 / 方案 C 硬朗标定位移</div>
+      </div>
+    </div>
+
+    <section class="modules-grid">
+      <article class="module-card vf-corners">
+        <span class="vf-b"></span>
+        <div>
+          <div class="mod-top">
+            <span class="mod-id mono">MODULE 01 · CH2</span>
+            <div class="checker-badge"></div>
+          </div>
+          <h3 class="mod-title">图像基础与特征拼接</h3>
+          <p class="mod-desc">卷积滑窗显微镜、仿射变换矩阵沙盒、SIFT 关键点与 RANSAC 全景拼接五步解剖。</p>
+        </div>
+        <div class="mod-tags">
+          <span class="mod-tag">卷积核动画</span>
+          <span class="mod-tag">SIFT + RANSAC</span>
+          <span class="mod-tag">实时算子</span>
+        </div>
+      </article>
+
+      <article class="module-card vf-corners">
+        <span class="vf-b"></span>
+        <div>
+          <div class="mod-top">
+            <span class="mod-id mono">MODULE 02 · CH3</span>
+            <div class="checker-badge"></div>
+          </div>
+          <h3 class="mod-title">图像分类与特征表达</h3>
+          <p class="mod-desc">BoVW 视觉词袋聚类落桶过程、LeNet-5 浏览器手写实时推理与逐层特征图激活。</p>
+        </div>
+        <div class="mod-tags">
+          <span class="mod-tag">BoVW 词袋</span>
+          <span class="mod-tag">LeNet 手写画板</span>
+          <span class="mod-tag">加层消融</span>
+        </div>
+      </article>
+
+      <article class="module-card vf-corners">
+        <span class="vf-b"></span>
+        <div>
+          <div class="mod-top">
+            <span class="mod-id mono">MODULE 03 · CH4</span>
+            <div class="checker-badge"></div>
+          </div>
+          <h3 class="mod-title">图像语义分割</h3>
+          <p class="mod-desc">Mean Shift 密度质心漂移、Canny 5 步滞后连接、SLIC 超像素与转置卷积 + FCN 对比。</p>
+        </div>
+        <div class="mod-tags">
+          <span class="mod-tag">Mean Shift</span>
+          <span class="mod-tag">Canny / SLIC</span>
+          <span class="mod-tag">FCN-32s/16s/8s</span>
+        </div>
+      </article>
+
+      <article class="module-card vf-corners">
+        <span class="vf-b"></span>
+        <div>
+          <div class="mod-top">
+            <span class="mod-id mono">MODULE 04 · CH5</span>
+            <div class="checker-badge"></div>
+          </div>
+          <h3 class="mod-title">目标检测演进</h3>
+          <p class="mod-desc">Viola-Jones 积分图 4 角点与级联漏斗、HOG 热力图、YOLO 网格与 Faster/Mask R-CNN。</p>
+        </div>
+        <div class="mod-tags">
+          <span class="mod-tag">积分图 O(1)</span>
+          <span class="mod-tag">YOLO 实时 NMS</span>
+          <span class="mod-tag">RPN + Mask</span>
+        </div>
+      </article>
+
+      <article class="module-card vf-corners">
+        <span class="vf-b"></span>
+        <div>
+          <div class="mod-top">
+            <span class="mod-id mono">MODULE 05 · CH6</span>
+            <div class="checker-badge"></div>
+          </div>
+          <h3 class="mod-title">生物特征与人脸识别</h3>
+          <p class="mod-desc">RetinaFace 5 关键点仿射对齐动画、FaceNet 嵌入空间簇分布与欧氏距离阈值交互。</p>
+        </div>
+        <div class="mod-tags">
+          <span class="mod-tag">5 关键点对齐</span>
+          <span class="mod-tag">128D Embedding</span>
+          <span class="mod-tag">阈值拒识</span>
+        </div>
+      </article>
+
+      <article class="module-card vf-corners" style="border-style:dashed;">
+        <span class="vf-b"></span>
+        <div>
+          <div class="mod-top">
+            <span class="mod-id mono">MODULE 06 · EXT</span>
+            <div class="checker-badge"></div>
+          </div>
+          <h3 class="mod-title">后续上机预留扩展槽</h3>
+          <p class="mod-desc">基于声明式模块注册表，后续新增第 7 次上机（如目标跟踪 / 多目视觉）可即插即用。</p>
+        </div>
+        <div class="mod-tags">
+          <span class="mod-tag">插件化注册</span>
+          <span class="mod-tag">零耦合接入</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- 底部当前色板展示 -->
+    <section class="palette-bar">
+      <div>
+        <div style="font-size:13.5px; font-weight:700;" id="paletteTitle">当前主题色板与 CV 语义色（方案 A · 精密光学实验室）</div>
+        <div style="font-size:12px; color:var(--text-muted);">全站所有算法图层共用同一套语义色（绿=内点/保留，红=外点/抑制，橙=锚框/候选，紫=掩码/关键点）</div>
+      </div>
+      <div class="swatches mono" id="swatchesRow"></div>
+    </section>
+  </main>
+
+  <script>
+    /* =========================================================
+       1. 三套主题文案与配色元数据
+       ========================================================= */
+    const THEMES = {
+      optical: {
+        code: "THEME::A",
+        badge: "OPTICAL LAB · 精密光学实验室（推荐）",
+        titleHTML: "<span>精密光学实验室</span>：清透冰瓷灰与相机取景器语言",
+        desc: "以微冷冰瓷灰（#F4F7FB）为传感器点阵底板，结合极细相机取景器角标、RGB 三通道光谱微线条与“外浅内暗”局部光学观察窗。既满足教室投影高亮度环境下的绝对清晰，又自带科研级精密仪器科技感。",
+        traits: ["传感器微点阵底纹", "取景器角标 ⌜ ⌝ ⌞ ⌟", "RGB 三通道极细光带", "外浅内暗观察窗"],
+        paletteName: "当前主题色板与 CV 语义色（方案 A · 精密光学实验室）",
+        swatches: [
+          { label: "冰瓷底", hex: "#F4F7FB" },
+          { label: "光学钴蓝", hex: "#2563EB" },
+          { label: "激光青", hex: "#0891B2" },
+          { label: "内点/保留", hex: "#059669" },
+          { label: "外点/抑制", hex: "#E11D48" },
+          { label: "锚框/候选", hex: "#D97706" }
+        ],
+        heroNodeColor: "rgba(37, 99, 235, 0.34)",
+        heroLineColor: "rgba(8, 145, 178, 0.32)",
+        heroCursorColor: "#2563EB"
+      },
+      spectral: {
+        code: "THEME::B",
+        badge: "SPECTRAL GLASS · 镜头镀膜质感",
+        titleHTML: "<span>镜头镀膜玻璃</span>：轻盈棱镜色散与现代展厅美学",
+        desc: "以柔和清透的白底（#FAFBFD）叠加相机镜头镀膜般的极淡青紫粉弥散光晕，配合通透毛玻璃卡片与圆润胶囊控件。视觉上最轻盈现代、设计感最强，适合偏好柔和高端展厅气质的演示。",
+        traits: ["镜头镀膜渐变光晕", "高通透毛玻璃面板", "柔和圆角与紫青主色", "轻盈展厅视觉"],
+        paletteName: "当前主题色板与 CV 语义色（方案 B · 镜头镀膜）",
+        swatches: [
+          { label: "镜面纸白", hex: "#FAFBFD" },
+          { label: "光谱靛紫", hex: "#4F46E5" },
+          { label: "棱镜青", hex: "#06B6D4" },
+          { label: "内点/保留", hex: "#059669" },
+          { label: "外点/抑制", hex: "#E11D48" },
+          { label: "掩码紫", hex: "#7C3AED" }
+        ],
+        heroNodeColor: "rgba(99, 102, 241, 0.34)",
+        heroLineColor: "rgba(6, 182, 212, 0.35)",
+        heroCursorColor: "#4F46E5"
+      },
+      blueprint: {
+        code: "THEME::C",
+        badge: "METROLOGY GRID · 机器视觉标定蓝图",
+        titleHTML: "<span>机器视觉标定蓝图</span>：精密网格与工业测量工程风",
+        desc: "致敬工业相机标定板与精密测量 CAD 界面：双层工程蓝图网格、硬朗小圆角、虚线分隔、标定棋盘格微角标，搭配工程蓝与标定橙高辨识度配色。学术与工科硬核感拉满。",
+        traits: ["双层精密工程网格", "十字标定定位符 +", "工程蓝 × 标定橙", "高密度等宽数据排布"],
+        paletteName: "当前主题色板与 CV 语义色（方案 C · 机器视觉标定蓝图）",
+        swatches: [
+          { label: "蓝图灰底", hex: "#EDF2F7" },
+          { label: "工程蓝", hex: "#0F4C81" },
+          { label: "标定橙", hex: "#EA580C" },
+          { label: "内点/保留", hex: "#059669" },
+          { label: "外点/抑制", hex: "#E11D48" },
+          { label: "深蓝暗槽", hex: "#0B192C" }
+        ],
+        heroNodeColor: "rgba(15, 76, 129, 0.36)",
+        heroLineColor: "rgba(234, 88, 12, 0.34)",
+        heroCursorColor: "#EA580C"
+      }
+    };
+
+    let currentTheme = "optical";
+
+    function setTheme(name) {
+      currentTheme = name;
+      document.documentElement.setAttribute("data-theme", name);
+      document.querySelectorAll(".theme-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.setTheme === name);
+      });
+
+      const t = THEMES[name];
+      document.getElementById("themeBadge").textContent = t.badge;
+      document.getElementById("heroTitle").innerHTML = t.titleHTML;
+      document.getElementById("heroDesc").textContent = t.desc;
+      document.getElementById("hudThemeCode").textContent = t.code;
+      document.getElementById("heroTraits").innerHTML = t.traits
+        .map(x => `<span class="trait-chip">${x}</span>`).join("");
+
+      document.getElementById("paletteTitle").textContent = t.paletteName;
+      document.getElementById("swatchesRow").innerHTML = t.swatches
+        .map(s => `<div class="swatch-item"><span class="swatch-dot" style="background:${s.hex}"></span><span>${s.label}</span><span style="color:var(--text-muted)">${s.hex}</span></div>`)
+        .join("");
+
+      renderCVStage();
+    }
+
+    // 快捷键 1 / 2 / 3 秒切对比
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT") return;
+      if (e.key === "1") setTheme("optical");
+      if (e.key === "2") setTheme("spectral");
+      if (e.key === "3") setTheme("blueprint");
+    });
+
+    /* =========================================================
+       2. Hero 背景：CV 特征点微星座与鼠标匹配连线动画
+       ========================================================= */
+    const heroCard = document.getElementById("heroCard");
+    const heroCanvas = document.getElementById("heroCanvas");
+    const hCtx = heroCanvas.getContext("2d");
+    let heroPts = [];
+    let heroMouse = { x: -999, y: -999, inside: false };
+
+    function resizeHero() {
+      const rect = heroCard.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      heroCanvas.width = rect.width * dpr;
+      heroCanvas.height = rect.height * dpr;
+      hCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      heroPts = [];
+      const count = Math.max(26, Math.floor(rect.width / 34));
+      for (let i = 0; i < count; i++) {
+        heroPts.push({
+          x: Math.random() * rect.width,
+          y: Math.random() * rect.height,
+          vx: (Math.random() - 0.5) * 0.25,
+          vy: (Math.random() - 0.5) * 0.25,
+          r: 1.8 + Math.random() * 1.8
+        });
+      }
+    }
+
+    heroCard.addEventListener("mousemove", (e) => {
+      const rect = heroCard.getBoundingClientRect();
+      heroMouse.x = e.clientX - rect.left;
+      heroMouse.y = e.clientY - rect.top;
+      heroMouse.inside = true;
+      document.getElementById("heroMousePos").textContent =
+        `${String(Math.round(heroMouse.x)).padStart(3, "0")}, ${String(Math.round(heroMouse.y)).padStart(3, "0")}`;
+    });
+
+    heroCard.addEventListener("mouseleave", () => {
+      heroMouse.inside = false;
+    });
+
+    function animateHero() {
+      const rect = heroCard.getBoundingClientRect();
+      hCtx.clearRect(0, 0, rect.width, rect.height);
+      const t = THEMES[currentTheme];
+
+      let activeLinks = 0;
+      for (const p of heroPts) {
+        p.x += p.vx;
+        p.y += p.vy;
+        if (p.x < 0 || p.x > rect.width) p.vx *= -1;
+        if (p.y < 0 || p.y > rect.height) p.vy *= -1;
+
+        hCtx.beginPath();
+        hCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        hCtx.fillStyle = t.heroNodeColor;
+        hCtx.fill();
+
+        if (heroMouse.inside) {
+          const dx = p.x - heroMouse.x;
+          const dy = p.y - heroMouse.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 135) {
+            activeLinks++;
+            hCtx.beginPath();
+            hCtx.moveTo(heroMouse.x, heroMouse.y);
+            hCtx.lineTo(p.x, p.y);
+            hCtx.strokeStyle = t.heroLineColor;
+            hCtx.lineWidth = 1;
+            hCtx.stroke();
+
+            // 特征点外环
+            hCtx.beginPath();
+            hCtx.arc(p.x, p.y, p.r + 3.5, 0, Math.PI * 2);
+            hCtx.strokeStyle = t.heroLineColor;
+            hCtx.stroke();
+          }
+        }
+      }
+
+      if (heroMouse.inside) {
+        // 轻量取景准星
+        const mx = heroMouse.x, my = heroMouse.y;
+        hCtx.strokeStyle = t.heroCursorColor;
+        hCtx.lineWidth = 1.1;
+        hCtx.beginPath();
+        hCtx.moveTo(mx - 10, my); hCtx.lineTo(mx - 4, my);
+        hCtx.moveTo(mx + 4, my); hCtx.lineTo(mx + 10, my);
+        hCtx.moveTo(mx, my - 10); hCtx.lineTo(mx, my - 4);
+        hCtx.moveTo(mx, my + 4); hCtx.lineTo(mx, my + 10);
+        hCtx.stroke();
+        document.getElementById("heroLinksCount").textContent = `${String(activeLinks).padStart(2, "0")} matches`;
+      }
+
+      requestAnimationFrame(animateHero);
+    }
+
+    /* =========================================================
+       3. 中央交互式算法解剖台：真算 Sobel + 卷积滑窗 + NMS
+       ========================================================= */
+    const cvCanvas = document.getElementById("cvCanvas");
+    const ctx = cvCanvas.getContext("2d");
+    const W = 320, H = 200;
+
+    // 离线生成一张干净且富有几何纹理的合成测试场景
+    const offscreen = document.createElement("canvas");
+    offscreen.width = W;
+    offscreen.height = H;
+    const oCtx = offscreen.getContext("2d");
+
+    function buildTestScene() {
+      // 柔和光学场景背景
+      const grad = oCtx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, "#1E293B");
+      grad.addColorStop(1, "#334155");
+      oCtx.fillStyle = grad;
+      oCtx.fillRect(0, 0, W, H);
+
+      // 地面透视线
+      oCtx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+      oCtx.lineWidth = 1;
+      for (let x = 0; x < W; x += 24) {
+        oCtx.beginPath();
+        oCtx.moveTo(x, 128);
+        oCtx.lineTo(W / 2 + (x - W / 2) * 2.2, H);
+        oCtx.stroke();
+      }
+      oCtx.fillStyle = "#1E293B";
+      oCtx.fillRect(0, 128, W, 72);
+
+      // 建筑几何体 1（左）
+      oCtx.fillStyle = "#38BDF8";
+      oCtx.fillRect(36, 56, 62, 74);
+      oCtx.fillStyle = "#E0F2FE";
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 2; c++) {
+          oCtx.fillRect(46 + c * 24, 66 + r * 20, 14, 11);
+        }
+      }
+
+      // 光学标定圆靶（中上）
+      oCtx.beginPath();
+      oCtx.arc(166, 78, 34, 0, Math.PI * 2);
+      oCtx.fillStyle = "#F8FAFC";
+      oCtx.fill();
+      oCtx.beginPath();
+      oCtx.arc(166, 78, 22, 0, Math.PI * 2);
+      oCtx.fillStyle = "#2563EB";
+      oCtx.fill();
+      oCtx.beginPath();
+      oCtx.arc(166, 78, 10, 0, Math.PI * 2);
+      oCtx.fillStyle = "#F59E0B";
+      oCtx.fill();
+
+      // 车辆/机器人几何目标（右下）
+      oCtx.fillStyle = "#F43F5E";
+      oCtx.fillRect(218, 92, 68, 42);
+      oCtx.fillStyle = "#FDA4AF";
+      oCtx.fillRect(230, 74, 42, 20);
+      oCtx.fillStyle = "#0F172A";
+      oCtx.beginPath(); oCtx.arc(234, 134, 10, 0, Math.PI * 2); oCtx.fill();
+      oCtx.beginPath(); oCtx.arc(270, 134, 10, 0, Math.PI * 2); oCtx.fill();
+
+      // 标定棋盘条
+      for (let i = 0; i < 6; i++) {
+        oCtx.fillStyle = i % 2 === 0 ? "#F8FAFC" : "#0F172A";
+        oCtx.fillRect(118 + i * 14, 148, 14, 14);
+        oCtx.fillStyle = i % 2 === 1 ? "#F8FAFC" : "#0F172A";
+        oCtx.fillRect(118 + i * 14, 162, 14, 14);
+      }
+    }
+
+    buildTestScene();
+    const baseImgData = oCtx.getImageData(0, 0, W, H);
+    const grayArr = new Uint8Array(W * H);
+    for (let i = 0; i < W * H; i++) {
+      const r = baseImgData.data[i * 4];
+      const g = baseImgData.data[i * 4 + 1];
+      const b = baseImgData.data[i * 4 + 2];
+      grayArr[i] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+    }
+
+    // 预计算真实 Sobel 梯度幅值
+    const sobelMag = new Float32Array(W * H);
+    for (let y = 1; y < H - 1; y++) {
+      for (let x = 1; x < W - 1; x++) {
+        const tl = grayArr[(y - 1) * W + (x - 1)];
+        const tc = grayArr[(y - 1) * W + x];
+        const tr = grayArr[(y - 1) * W + (x + 1)];
+        const ml = grayArr[y * W + (x - 1)];
+        const mr = grayArr[y * W + (x + 1)];
+        const bl = grayArr[(y + 1) * W + (x - 1)];
+        const bc = grayArr[(y + 1) * W + x];
+        const br = grayArr[(y + 1) * W + (x + 1)];
+        const gx = -tl + tr - 2 * ml + 2 * mr - bl + br;
+        const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
+        sobelMag[y * W + x] = Math.min(255, Math.hypot(gx, gy) * 0.45);
+      }
+    }
+
+    // Step 4 候选检测框（含重叠框用于真实前端 NMS 计算）
+    const candidateBoxes = [
+      { id: 1, cls: "Target", score: 0.94, x: 130, y: 42, w: 72, h: 72 },
+      { id: 2, cls: "Target", score: 0.81, x: 138, y: 48, w: 70, h: 68 },
+      { id: 3, cls: "Target", score: 0.67, x: 124, y: 50, w: 66, h: 64 },
+      { id: 4, cls: "Vehicle", score: 0.91, x: 212, y: 70, w: 78, h: 76 },
+      { id: 5, cls: "Vehicle", score: 0.76, x: 222, y: 76, w: 74, h: 72 },
+      { id: 6, cls: "Building", score: 0.88, x: 32, y: 52, w: 70, h: 82 },
+      { id: 7, cls: "Building", score: 0.64, x: 40, y: 60, w: 66, h: 76 }
+    ];
+
+    function calcIoU(a, b) {
+      const x1 = Math.max(a.x, b.x);
+      const y1 = Math.max(a.y, b.y);
+      const x2 = Math.min(a.x + a.w, b.x + b.w);
+      const y2 = Math.min(a.y + a.h, b.y + b.h);
+      const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
+      const union = a.w * a.h + b.w * b.h - inter;
+      return union > 0 ? inter / union : 0;
+    }
+
+    function runNMS(boxes, iouThresh) {
+      const sorted = [...boxes].sort((a, b) => b.score - a.score);
+      const kept = [];
+      const suppressed = [];
+      for (const box of sorted) {
+        let isSup = false;
+        for (const k of kept) {
+          if (box.cls === k.cls && calcIoU(box, k) > iouThresh) {
+            isSup = true;
+            break;
+          }
+        }
+        if (isSup) suppressed.push(box);
+        else kept.push(box);
+      }
+      return { kept, suppressed };
+    }
+
+    let currentStep = 0;
+    let isPlaying = true;
+    let scanT = 0;
+    let probePos = { x: 160, y: 100 };
+
+    const STEP_META = [
+      {
+        title: "像素矩阵与灰度映射",
+        desc: "原始 RGB 传感器数据进入流水线，鼠标在画布滑动即可实时探查任意像素的坐标、三通道与灰度值。",
+        code: "I(x,y) = 0.299·R + 0.587·G + 0.114·B",
+        matrixTitle: "当前悬停 3×3 像素邻域（Gray）",
+        stats: [["通道维度", "320×200×3"], ["计算模式", "REALTIME"], ["采样延迟", "0.4 ms"]]
+      },
+      {
+        title: "空间卷积滑窗（Sobel Gx 核）",
+        desc: "3×3 卷积核逐像素扫描图像，右侧实时显示当前滑窗覆盖区域的像素与卷积核点积响应，白盒展现计算过程。",
+        code: "G_x = Σ K(u,v) · I(x+u, y+v)",
+        matrixTitle: "动态滑窗 3×3 像素值（实时扫描）",
+        stats: [["卷积核", "3×3 Sobel"], ["步长 Stride", "1 px"], ["当前扫描", "RUNNING"]]
+      },
+      {
+        title: "Sobel 梯度幅值与阈值分割",
+        desc: "基于水平/垂直梯度合成边缘强度图；拖动上方「边缘梯度阈值」滑块，实时观察强边缘提取与噪点抑制。",
+        code: "G = √(G_x² + G_y²)  >  Threshold",
+        matrixTitle: "3×3 梯度响应幅值（悬停查看）",
+        stats: [["算子类型", "Sobel 3×3"], ["边缘像素", "计算中"], ["阈值响应", "0.8 ms"]]
+      },
+      {
+        title: "目标检测框与非极大值抑制（NMS）",
+        desc: "绿色实线框为保留的最终检测结果，红色虚线框为 IoU 超阈值的冗余重叠框。拖动「NMS IoU 阈值」实时观察过滤变化。",
+        code: "Suppress box_j if IoU(box_i, box_j) > τ",
+        matrixTitle: "Top-3 保留框置信度与位置",
+        stats: [["候选总数", "7 boxes"], ["NMS 保留", "3 kept"], ["抑制冗余", "4 sup"]]
+      }
+    ];
+
+    function setStep(idx) {
+      currentStep = idx;
+      document.querySelectorAll(".step-pill").forEach((el, i) => {
+        el.classList.toggle("active", i === idx);
+      });
+      const m = STEP_META[idx];
+      document.getElementById("stepModeTag").textContent = `STEP ${idx + 1}/4`;
+      document.getElementById("formulaTitle").textContent = m.title;
+      document.getElementById("formulaDesc").textContent = m.desc;
+      document.getElementById("formulaCode").textContent = m.code;
+      document.getElementById("matrixTitle").textContent = m.matrixTitle;
+      document.getElementById("stat1K").textContent = m.stats[0][0];
+      document.getElementById("stat1V").textContent = m.stats[0][1];
+      document.getElementById("stat2K").textContent = m.stats[1][0];
+      document.getElementById("stat2V").textContent = m.stats[1][1];
+      document.getElementById("stat3K").textContent = m.stats[2][0];
+      document.getElementById("stat3V").textContent = m.stats[2][1];
+      renderCVStage();
+    }
+
+    function toggleDarkSlot() {
+      const on = document.getElementById("darkSlotToggle").checked;
+      document.getElementById("stageViewport").classList.toggle("dark-slot", on);
+      renderCVStage();
+    }
+
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      document.getElementById("playBtn").textContent = isPlaying ? "⏸ 暂停动画" : "▶ 继续动画";
+    }
+
+    function onParamChange() {
+      const et = document.getElementById("edgeThresh").value;
+      const it = (document.getElementById("iouThresh").value / 100).toFixed(2);
+      document.getElementById("edgeThreshVal").textContent = et;
+      document.getElementById("iouThreshVal").textContent = it;
+      renderCVStage();
+    }
+
+    function updateMatrixUI(cx, cy, sourceArr, outLabel) {
+      const cells = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const px = Math.max(0, Math.min(W - 1, cx + dx));
+          const py = Math.max(0, Math.min(H - 1, cy + dy));
+          const val = Math.round(sourceArr[py * W + px]);
+          const isCenter = dx === 0 && dy === 0;
+          cells.push(`<div class="matrix-cell ${isCenter ? "hi" : ""}">${val}</div>`);
+        }
+      }
+      document.getElementById("matrixGrid").innerHTML = cells.join("");
+      document.getElementById("convOutTag").textContent = outLabel;
+    }
+
+    function renderCVStage() {
+      const accentPrimary = getComputedStyle(document.documentElement).getPropertyValue("--accent-primary").trim();
+      const accentSec = getComputedStyle(document.documentElement).getPropertyValue("--accent-secondary").trim();
+      const darkSlot = document.getElementById("darkSlotToggle").checked;
+
+      if (currentStep === 0) {
+        ctx.putImageData(baseImgData, 0, 0);
+        // 绘制探针十字准星
+        ctx.strokeStyle = accentSec;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(probePos.x - 10, probePos.y); ctx.lineTo(probePos.x + 10, probePos.y);
+        ctx.moveTo(probePos.x, probePos.y - 10); ctx.lineTo(probePos.x, probePos.y + 10);
+        ctx.stroke();
+        updateMatrixUI(probePos.x, probePos.y, grayArr, `GRAY = ${grayArr[probePos.y * W + probePos.x]}`);
+      }
+      else if (currentStep === 1) {
+        ctx.putImageData(baseImgData, 0, 0);
+        // 扫描线 + 动态 3x3 卷积窗口放大框
+        const cols = 16;
+        const stepIdx = Math.floor(scanT) % (cols * 8);
+        const kx = 28 + (stepIdx % cols) * 17;
+        const ky = 42 + Math.floor(stepIdx / cols) * 18;
+
+        // 半透明已扫区域提示
+        ctx.fillStyle = "rgba(37, 99, 235, 0.10)";
+        ctx.fillRect(0, 0, W, ky - 8);
+
+        // 扫描激光线
+        ctx.strokeStyle = accentSec;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, ky);
+        ctx.lineTo(W, ky);
+        ctx.stroke();
+
+        // 卷积窗口框
+        ctx.strokeStyle = "#F59E0B";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(kx - 9, ky - 9, 18, 18);
+
+        // 连线标出“3×3 KERNEL”
+        ctx.fillStyle = "#0F172A";
+        ctx.fillRect(kx + 12, ky - 11, 68, 16);
+        ctx.fillStyle = "#F8FAFC";
+        ctx.font = "600 9px monospace";
+        ctx.fillText(`K(${kx},${ky})`, kx + 16, ky);
+
+        const resp = Math.round(sobelMag[ky * W + kx]);
+        updateMatrixUI(kx, ky, grayArr, `|∇I| = ${resp}`);
+        document.getElementById("stat3V").textContent = `(${kx}, ${ky})`;
+      }
+      else if (currentStep === 2) {
+        const thresh = Number(document.getElementById("edgeThresh").value);
+        const out = ctx.createImageData(W, H);
+        let edgeCount = 0;
+        for (let i = 0; i < W * H; i++) {
+          const mag = sobelMag[i];
+          const strong = mag >= thresh;
+          if (strong) edgeCount++;
+
+          if (darkSlot) {
+            if (strong) {
+              out.data[i * 4] = 56;
+              out.data[i * 4 + 1] = 220;
+              out.data[i * 4 + 2] = 250;
+              out.data[i * 4 + 3] = 255;
+            } else {
+              const v = Math.round(mag * 0.35);
+              out.data[i * 4] = 15 + v;
+              out.data[i * 4 + 1] = 23 + v;
+              out.data[i * 4 + 2] = 42 + v;
+              out.data[i * 4 + 3] = 255;
+            }
+          } else {
+            if (strong) {
+              out.data[i * 4] = 15;
+              out.data[i * 4 + 1] = 76;
+              out.data[i * 4 + 2] = 180;
+              out.data[i * 4 + 3] = 255;
+            } else {
+              const v = 244 - Math.round(mag * 0.4);
+              out.data[i * 4] = v;
+              out.data[i * 4 + 1] = v + 3;
+              out.data[i * 4 + 2] = Math.min(255, v + 8);
+              out.data[i * 4 + 3] = 255;
+            }
+          }
+        }
+        ctx.putImageData(out, 0, 0);
+        document.getElementById("stat2V").textContent = `${edgeCount} px`;
+        updateMatrixUI(probePos.x, probePos.y, sobelMag, `|∇I| = ${Math.round(sobelMag[probePos.y * W + probePos.x])}`);
+      }
+      else if (currentStep === 3) {
+        ctx.putImageData(baseImgData, 0, 0);
+        const iouT = Number(document.getElementById("iouThresh").value) / 100;
+        const { kept, suppressed } = runNMS(candidateBoxes, iouT);
+
+        // 先画被抑制的冗余框（红色虚线）
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        for (const b of suppressed) {
+          ctx.strokeStyle = "rgba(225, 29, 72, 0.85)";
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(b.x, b.y, b.w, b.h);
+        }
+        ctx.restore();
+
+        // 再画 NMS 保留框（翡翠绿实线 + 角标 + 置信度标签）
+        for (const b of kept) {
+          ctx.strokeStyle = "#10B981";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(b.x, b.y, b.w, b.h);
+
+          ctx.fillStyle = "rgba(16, 185, 129, 0.14)";
+          ctx.fillRect(b.x, b.y, b.w, b.h);
+
+          const label = `${b.cls} ${(b.score * 100).toFixed(0)}%`;
+          ctx.fillStyle = "#059669";
+          ctx.fillRect(b.x, b.y - 14, 72, 14);
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = "600 9.5px monospace";
+          ctx.fillText(label, b.x + 4, b.y - 4);
+        }
+
+        document.getElementById("stat2V").textContent = `${kept.length} kept`;
+        document.getElementById("stat3V").textContent = `${suppressed.length} sup`;
+
+        const rows = kept.slice(0, 3).map(b =>
+          `<div class="matrix-cell hi">${b.cls}</div><div class="matrix-cell">${b.score.toFixed(2)}</div><div class="matrix-cell">${b.w}×${b.h}</div>`
+        ).join("");
+        document.getElementById("matrixGrid").innerHTML = rows || `<div class="matrix-cell" style="grid-column:span 3">无保留框</div>`;
+        document.getElementById("convOutTag").textContent = `IoU ≤ ${iouT.toFixed(2)}`;
+      }
+    }
+
+    // 鼠标像素探针
+    cvCanvas.addEventListener("mousemove", (e) => {
+      const rect = cvCanvas.getBoundingClientRect();
+      const x = Math.max(0, Math.min(W - 1, Math.floor(((e.clientX - rect.left) / rect.width) * W)));
+      const y = Math.max(0, Math.min(H - 1, Math.floor(((e.clientY - rect.top) / rect.height) * H)));
+      probePos = { x, y };
+
+      const idx = (y * W + x) * 4;
+      const r = baseImgData.data[idx];
+      const g = baseImgData.data[idx + 1];
+      const b = baseImgData.data[idx + 2];
+      const gray = grayArr[y * W + x];
+
+      document.getElementById("probeSwatch").style.background = `rgb(${r},${g},${b})`;
+      document.getElementById("probeText").textContent =
+        `XY(${String(x).padStart(3, " ")}, ${String(y).padStart(3, " ")}) · RGB(${r},${g},${b}) · G:${gray}`;
+
+      if (currentStep !== 1) renderCVStage();
+    });
+
+    function loopStage() {
+      if (isPlaying && currentStep === 1) {
+        scanT += 0.08;
+        renderCVStage();
+      }
+      requestAnimationFrame(loopStage);
+    }
+
+    // 初始化启动
+    setTheme("optical");
+    setStep(0);
+    resizeHero();
+    window.addEventListener("resize", resizeHero);
+    animateHero();
+    loopStage();
+  </script>
+</body>
+</html>

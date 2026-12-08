@@ -1,0 +1,581 @@
+{
+  "model": "YOLOv3 (Darknet-53)",
+  "imageUrl": "data/m4-detection/traffic.jpg",
+  "imageWidth": 720,
+  "imageHeight": 464,
+  "officialCount": 22,
+  "detections": [
+    {
+      "id": "yolo-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.9973,
+      "box_xyxy": [
+        66.6,
+        206.49,
+        220.8,
+        425.58
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-0-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.5505,
+      "box_xyxy": [
+        78.43,
+        202.74,
+        246.77,
+        434.86
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-0-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.6713,
+      "box_xyxy": [
+        87.14,
+        222.51,
+        253.24,
+        429.69
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.9877,
+      "box_xyxy": [
+        175.8,
+        202.89,
+        202.2,
+        283.32
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-1-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.6625,
+      "box_xyxy": [
+        174.84,
+        212.5,
+        202.53,
+        299.73
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-1-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.7257,
+      "box_xyxy": [
+        173.78,
+        204.12,
+        198.41,
+        291.43
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-2",
+      "classId": 0,
+      "className": "person",
+      "score": 0.8941,
+      "box_xyxy": [
+        681.0,
+        210.69,
+        720.6,
+        344.55
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-2-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.7016,
+      "box_xyxy": [
+        683.86,
+        205.24,
+        720.0,
+        352.3
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-2-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.6726,
+      "box_xyxy": [
+        677.61,
+        209.44,
+        714.39,
+        336.72
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-3",
+      "classId": 0,
+      "className": "person",
+      "score": 0.6517,
+      "box_xyxy": [
+        32.4,
+        219.69,
+        67.8,
+        338.55
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-3-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.4429,
+      "box_xyxy": [
+        34.83,
+        235.25,
+        69.7,
+        353.41
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-3-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.4873,
+      "box_xyxy": [
+        29.32,
+        207.37,
+        65.26,
+        322.12
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-4",
+      "classId": 0,
+      "className": "person",
+      "score": 0.4066,
+      "box_xyxy": [
+        91.2,
+        217.29,
+        164.4,
+        407.58
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-4-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.3265,
+      "box_xyxy": [
+        89.91,
+        235.02,
+        167.51,
+        421.97
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-4-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2308,
+      "box_xyxy": [
+        97.45,
+        211.29,
+        169.01,
+        412.34
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-5",
+      "classId": 0,
+      "className": "person",
+      "score": 0.4051,
+      "box_xyxy": [
+        95.4,
+        235.9,
+        136.2,
+        349.95
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-5-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.3078,
+      "box_xyxy": [
+        91.97,
+        220.17,
+        135.93,
+        340.26
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-5-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2264,
+      "box_xyxy": [
+        98.61,
+        234.59,
+        140.78,
+        342.7
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-6",
+      "classId": 0,
+      "className": "person",
+      "score": 0.3235,
+      "box_xyxy": [
+        94.8,
+        207.69,
+        107.4,
+        229.9
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-7",
+      "classId": 0,
+      "className": "person",
+      "score": 0.3216,
+      "box_xyxy": [
+        201.6,
+        205.89,
+        221.4,
+        264.71
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-7-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2366,
+      "box_xyxy": [
+        202.53,
+        205.41,
+        222.99,
+        268.53
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-7-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.215,
+      "box_xyxy": [
+        201.9,
+        206.87,
+        221.32,
+        261.34
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-8",
+      "classId": 0,
+      "className": "person",
+      "score": 0.3208,
+      "box_xyxy": [
+        54.0,
+        222.1,
+        85.2,
+        335.54
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-8-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.18,
+      "box_xyxy": [
+        51.51,
+        219.19,
+        85.54,
+        328.87
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-8-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2523,
+      "box_xyxy": [
+        52.09,
+        215.54,
+        84.92,
+        332.55
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-9",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2984,
+      "box_xyxy": [
+        189.6,
+        203.49,
+        219.6,
+        279.12
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-9-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.18,
+      "box_xyxy": [
+        190.98,
+        201.51,
+        223.46,
+        273.61
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-9-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.206,
+      "box_xyxy": [
+        186.16,
+        208.2,
+        216.53,
+        280.22
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-10",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2759,
+      "box_xyxy": [
+        103.2,
+        214.89,
+        132.6,
+        306.73
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-10-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.18,
+      "box_xyxy": [
+        100.34,
+        219.94,
+        130.01,
+        311.43
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-10-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2337,
+      "box_xyxy": [
+        104.27,
+        211.34,
+        131.84,
+        298.0
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-11",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2621,
+      "box_xyxy": [
+        106.2,
+        210.09,
+        122.4,
+        247.31
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-11-anchor-0",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2057,
+      "box_xyxy": [
+        108.05,
+        212.17,
+        123.82,
+        253.63
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-11-anchor-1",
+      "classId": 0,
+      "className": "person",
+      "score": 0.2167,
+      "box_xyxy": [
+        107.18,
+        209.56,
+        122.97,
+        244.52
+      ],
+      "isRawAnchor": true
+    },
+    {
+      "id": "yolo-12",
+      "classId": 2,
+      "className": "car",
+      "score": 0.9988,
+      "box_xyxy": [
+        449.4,
+        213.09,
+        704.4,
+        353.55
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-13",
+      "classId": 2,
+      "className": "car",
+      "score": 0.9959,
+      "box_xyxy": [
+        415.2,
+        221.5,
+        499.2,
+        318.14
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-14",
+      "classId": 2,
+      "className": "car",
+      "score": 0.9951,
+      "box_xyxy": [
+        369.6,
+        220.9,
+        437.4,
+        294.13
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-15",
+      "classId": 2,
+      "className": "car",
+      "score": 0.981,
+      "box_xyxy": [
+        204.0,
+        224.5,
+        354.6,
+        349.95
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-16",
+      "classId": 2,
+      "className": "car",
+      "score": 0.9295,
+      "box_xyxy": [
+        350.4,
+        216.09,
+        402.6,
+        268.92
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-17",
+      "classId": 2,
+      "className": "car",
+      "score": 0.9191,
+      "box_xyxy": [
+        328.8,
+        216.69,
+        358.2,
+        255.71
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-18",
+      "classId": 2,
+      "className": "car",
+      "score": 0.3076,
+      "box_xyxy": [
+        359.4,
+        210.09,
+        407.4,
+        241.9
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-19",
+      "classId": 2,
+      "className": "car",
+      "score": 0.2935,
+      "box_xyxy": [
+        295.8,
+        213.69,
+        324.0,
+        223.9
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-20",
+      "classId": 3,
+      "className": "motorbike",
+      "score": 0.3169,
+      "box_xyxy": [
+        682.8,
+        237.1,
+        720.6,
+        352.35
+      ],
+      "isRawAnchor": false
+    },
+    {
+      "id": "yolo-21",
+      "classId": 11,
+      "className": "stop sign",
+      "score": 0.7682,
+      "box_xyxy": [
+        -1.2,
+        57.62,
+        75.0,
+        132.66
+      ],
+      "isRawAnchor": false
+    }
+  ]
+}

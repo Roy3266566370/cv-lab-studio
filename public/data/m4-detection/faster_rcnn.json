@@ -1,0 +1,337 @@
+{
+  "model": "Faster R-CNN (ResNet50-FPN)",
+  "scenes": [
+    {
+      "id": "000000540502.jpg",
+      "imageUrl": "data/m4-detection/frcnn_000000540502.jpg",
+      "imageWidth": 640,
+      "imageHeight": 427,
+      "rawPredictionCount": 70,
+      "defaultThreshold": 0.7,
+      "detections": [
+        {
+          "id": "fr-000000540502.jpg-0",
+          "classId": 78,
+          "className": "microwave",
+          "score": 0.9961,
+          "box_xyxy": [
+            325.96,
+            120.96,
+            395.77,
+            160.74
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-1",
+          "classId": 82,
+          "className": "refrigerator",
+          "score": 0.9941,
+          "box_xyxy": [
+            61.7,
+            109.79,
+            220.94,
+            350.17
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-2",
+          "classId": 79,
+          "className": "oven",
+          "score": 0.9283,
+          "box_xyxy": [
+            319.95,
+            168.35,
+            396.86,
+            208.12
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-3",
+          "classId": 62,
+          "className": "chair",
+          "score": 0.9273,
+          "box_xyxy": [
+            23.48,
+            231.83,
+            50.95,
+            318.32
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-4",
+          "classId": 67,
+          "className": "dining table",
+          "score": 0.9105,
+          "box_xyxy": [
+            90.45,
+            245.59,
+            559.68,
+            414.82
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-5",
+          "classId": 86,
+          "className": "vase",
+          "score": 0.8631,
+          "box_xyxy": [
+            137.48,
+            81.87,
+            148.6,
+            107.49
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-6",
+          "classId": 51,
+          "className": "bowl",
+          "score": 0.8487,
+          "box_xyxy": [
+            338.4,
+            211.39,
+            382.85,
+            231.51
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-7",
+          "classId": 86,
+          "className": "vase",
+          "score": 0.8482,
+          "box_xyxy": [
+            257.01,
+            178.85,
+            265.71,
+            198.92
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-8",
+          "classId": 51,
+          "className": "bowl",
+          "score": 0.7999,
+          "box_xyxy": [
+            433.72,
+            211.2,
+            456.11,
+            223.48
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-9",
+          "classId": 44,
+          "className": "bottle",
+          "score": 0.7898,
+          "box_xyxy": [
+            400.83,
+            181.66,
+            413.61,
+            203.36
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-10",
+          "classId": 62,
+          "className": "chair",
+          "score": 0.7178,
+          "box_xyxy": [
+            518.02,
+            383.98,
+            588.9,
+            426.59
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-11",
+          "classId": 81,
+          "className": "sink",
+          "score": 0.7112,
+          "box_xyxy": [
+            217.34,
+            200.42,
+            239.82,
+            207.54
+          ]
+        },
+        {
+          "id": "fr-000000540502.jpg-12",
+          "classId": 53,
+          "className": "apple",
+          "score": 0.705,
+          "box_xyxy": [
+            355.52,
+            205.51,
+            368.67,
+            214.14
+          ]
+        }
+      ]
+    },
+    {
+      "id": "000000441247.jpg",
+      "imageUrl": "data/m4-detection/frcnn_000000441247.jpg",
+      "imageWidth": 640,
+      "imageHeight": 424,
+      "rawPredictionCount": 86,
+      "defaultThreshold": 0.7,
+      "detections": [
+        {
+          "id": "fr-000000441247.jpg-0",
+          "classId": 62,
+          "className": "chair",
+          "score": 0.999,
+          "box_xyxy": [
+            219.58,
+            225.6,
+            298.78,
+            343.62
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-1",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9955,
+          "box_xyxy": [
+            340.15,
+            179.59,
+            388.06,
+            269.21
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-2",
+          "classId": 85,
+          "className": "clock",
+          "score": 0.9736,
+          "box_xyxy": [
+            36.02,
+            151.54,
+            53.1,
+            177.15
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-3",
+          "classId": 78,
+          "className": "microwave",
+          "score": 0.9615,
+          "box_xyxy": [
+            129.05,
+            181.56,
+            157.89,
+            214.38
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-4",
+          "classId": 72,
+          "className": "tv",
+          "score": 0.9579,
+          "box_xyxy": [
+            0.47,
+            277.41,
+            34.79,
+            315.55
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-5",
+          "classId": 44,
+          "className": "bottle",
+          "score": 0.9437,
+          "box_xyxy": [
+            288.7,
+            201.4,
+            302.05,
+            231.34
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-6",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9397,
+          "box_xyxy": [
+            246.18,
+            164.95,
+            292.32,
+            242.89
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-7",
+          "classId": 63,
+          "className": "couch",
+          "score": 0.8977,
+          "box_xyxy": [
+            542.02,
+            188.64,
+            635.11,
+            418.76
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-8",
+          "classId": 82,
+          "className": "refrigerator",
+          "score": 0.8137,
+          "box_xyxy": [
+            402.39,
+            70.57,
+            522.6,
+            270.05
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-9",
+          "classId": 62,
+          "className": "chair",
+          "score": 0.7992,
+          "box_xyxy": [
+            282.58,
+            218.35,
+            345.06,
+            324.5
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-10",
+          "classId": 72,
+          "className": "tv",
+          "score": 0.7731,
+          "box_xyxy": [
+            0.12,
+            307.02,
+            19.12,
+            344.76
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-11",
+          "classId": 62,
+          "className": "chair",
+          "score": 0.7528,
+          "box_xyxy": [
+            0.0,
+            310.22,
+            72.6,
+            420.04
+          ]
+        },
+        {
+          "id": "fr-000000441247.jpg-12",
+          "classId": 63,
+          "className": "couch",
+          "score": 0.7498,
+          "box_xyxy": [
+            24.85,
+            287.36,
+            220.99,
+            421.4
+          ]
+        }
+      ]
+    }
+  ]
+}

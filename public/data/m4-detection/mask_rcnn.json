@@ -1,0 +1,630 @@
+{
+  "model": "Mask R-CNN (ResNet101-FPN)",
+  "scenes": [
+    {
+      "id": "12283150_12d37e6389_z.jpg",
+      "imageUrl": "data/m4-detection/mrcnn_12283150_12d37e6389_z.jpg",
+      "imageWidth": 500,
+      "imageHeight": 375,
+      "count": 33,
+      "detections": [
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-0",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9976,
+          "box_xyxy": [
+            374.0,
+            246.0,
+            429.0,
+            293.0
+          ],
+          "maskPixels": 2017
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-1",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.9953,
+          "box_xyxy": [
+            326.0,
+            140.0,
+            350.0,
+            195.0
+          ],
+          "maskPixels": 993
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-2",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9945,
+          "box_xyxy": [
+            155.0,
+            207.0,
+            168.0,
+            232.0
+          ],
+          "maskPixels": 146
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-3",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9945,
+          "box_xyxy": [
+            139.0,
+            283.0,
+            231.0,
+            364.0
+          ],
+          "maskPixels": 5639
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-4",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.991,
+          "box_xyxy": [
+            272.0,
+            166.0,
+            282.0,
+            192.0
+          ],
+          "maskPixels": 190
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-5",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9875,
+          "box_xyxy": [
+            473.0,
+            237.0,
+            500.0,
+            274.0
+          ],
+          "maskPixels": 609
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-6",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9866,
+          "box_xyxy": [
+            0.0,
+            238.0,
+            34.0,
+            284.0
+          ],
+          "maskPixels": 1292
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-7",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.9863,
+          "box_xyxy": [
+            455.0,
+            181.0,
+            466.0,
+            208.0
+          ],
+          "maskPixels": 201
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-8",
+          "classId": 3,
+          "className": "car",
+          "score": 0.986,
+          "box_xyxy": [
+            287.0,
+            226.0,
+            318.0,
+            254.0
+          ],
+          "maskPixels": 635
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-9",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.978,
+          "box_xyxy": [
+            306.0,
+            278.0,
+            319.0,
+            306.0
+          ],
+          "maskPixels": 281
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-10",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9746,
+          "box_xyxy": [
+            328.0,
+            227.0,
+            352.0,
+            251.0
+          ],
+          "maskPixels": 442
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-11",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.974,
+          "box_xyxy": [
+            328.0,
+            277.0,
+            342.0,
+            304.0
+          ],
+          "maskPixels": 291
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-12",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.9711,
+          "box_xyxy": [
+            298.0,
+            141.0,
+            323.0,
+            194.0
+          ],
+          "maskPixels": 1130
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-13",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.9626,
+          "box_xyxy": [
+            254.0,
+            165.0,
+            268.0,
+            190.0
+          ],
+          "maskPixels": 285
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-14",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9475,
+          "box_xyxy": [
+            272.0,
+            223.0,
+            297.0,
+            249.0
+          ],
+          "maskPixels": 327
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-15",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9394,
+          "box_xyxy": [
+            409.0,
+            217.0,
+            419.0,
+            243.0
+          ],
+          "maskPixels": 171
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-16",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9301,
+          "box_xyxy": [
+            25.0,
+            198.0,
+            42.0,
+            243.0
+          ],
+          "maskPixels": 460
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-17",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9203,
+          "box_xyxy": [
+            256.0,
+            212.0,
+            278.0,
+            230.0
+          ],
+          "maskPixels": 210
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-18",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8936,
+          "box_xyxy": [
+            188.0,
+            199.0,
+            195.0,
+            214.0
+          ],
+          "maskPixels": 57
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-19",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8841,
+          "box_xyxy": [
+            446.0,
+            213.0,
+            455.0,
+            238.0
+          ],
+          "maskPixels": 88
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-20",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8701,
+          "box_xyxy": [
+            423.0,
+            219.0,
+            433.0,
+            244.0
+          ],
+          "maskPixels": 161
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-21",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8688,
+          "box_xyxy": [
+            400.0,
+            215.0,
+            410.0,
+            239.0
+          ],
+          "maskPixels": 122
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-22",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.8598,
+          "box_xyxy": [
+            361.0,
+            183.0,
+            370.0,
+            200.0
+          ],
+          "maskPixels": 108
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-23",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8585,
+          "box_xyxy": [
+            416.0,
+            222.0,
+            423.0,
+            242.0
+          ],
+          "maskPixels": 70
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-24",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.849,
+          "box_xyxy": [
+            244.0,
+            172.0,
+            253.0,
+            187.0
+          ],
+          "maskPixels": 98
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-25",
+          "classId": 3,
+          "className": "car",
+          "score": 0.8411,
+          "box_xyxy": [
+            103.0,
+            211.0,
+            129.0,
+            233.0
+          ],
+          "maskPixels": 432
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-26",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8355,
+          "box_xyxy": [
+            222.0,
+            198.0,
+            232.0,
+            215.0
+          ],
+          "maskPixels": 85
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-27",
+          "classId": 3,
+          "className": "car",
+          "score": 0.8336,
+          "box_xyxy": [
+            174.0,
+            196.0,
+            187.0,
+            206.0
+          ],
+          "maskPixels": 99
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-28",
+          "classId": 3,
+          "className": "car",
+          "score": 0.8136,
+          "box_xyxy": [
+            284.0,
+            212.0,
+            303.0,
+            222.0
+          ],
+          "maskPixels": 119
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-29",
+          "classId": 1,
+          "className": "person",
+          "score": 0.7899,
+          "box_xyxy": [
+            432.0,
+            206.0,
+            441.0,
+            238.0
+          ],
+          "maskPixels": 152
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-30",
+          "classId": 3,
+          "className": "car",
+          "score": 0.7488,
+          "box_xyxy": [
+            283.0,
+            217.0,
+            305.0,
+            228.0
+          ],
+          "maskPixels": 150
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-31",
+          "classId": 3,
+          "className": "car",
+          "score": 0.7348,
+          "box_xyxy": [
+            281.0,
+            207.0,
+            300.0,
+            217.0
+          ],
+          "maskPixels": 101
+        },
+        {
+          "id": "mr-12283150_12d37e6389_z.jpg-32",
+          "classId": 10,
+          "className": "traffic light",
+          "score": 0.7077,
+          "box_xyxy": [
+            48.0,
+            165.0,
+            57.0,
+            192.0
+          ],
+          "maskPixels": 172
+        }
+      ]
+    },
+    {
+      "id": "2383514521_1fc8d7b0de_z.jpg",
+      "imageUrl": "data/m4-detection/mrcnn_2383514521_1fc8d7b0de_z.jpg",
+      "imageWidth": 640,
+      "imageHeight": 428,
+      "count": 4,
+      "detections": [
+        {
+          "id": "mr-2383514521_1fc8d7b0de_z.jpg-0",
+          "classId": 24,
+          "className": "giraffe",
+          "score": 0.9995,
+          "box_xyxy": [
+            184.0,
+            102.0,
+            272.0,
+            350.0
+          ],
+          "maskPixels": 10459
+        },
+        {
+          "id": "mr-2383514521_1fc8d7b0de_z.jpg-1",
+          "classId": 23,
+          "className": "zebra",
+          "score": 0.9995,
+          "box_xyxy": [
+            267.0,
+            231.0,
+            435.0,
+            366.0
+          ],
+          "maskPixels": 9481
+        },
+        {
+          "id": "mr-2383514521_1fc8d7b0de_z.jpg-2",
+          "classId": 24,
+          "className": "giraffe",
+          "score": 0.9891,
+          "box_xyxy": [
+            0.0,
+            191.0,
+            24.0,
+            284.0
+          ],
+          "maskPixels": 1380
+        },
+        {
+          "id": "mr-2383514521_1fc8d7b0de_z.jpg-3",
+          "classId": 20,
+          "className": "cow",
+          "score": 0.9033,
+          "box_xyxy": [
+            134.0,
+            164.0,
+            174.0,
+            196.0
+          ],
+          "maskPixels": 870
+        }
+      ]
+    },
+    {
+      "id": "3862500489_6fd195d183_z.jpg",
+      "imageUrl": "data/m4-detection/mrcnn_3862500489_6fd195d183_z.jpg",
+      "imageWidth": 425,
+      "imageHeight": 640,
+      "count": 9,
+      "detections": [
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-0",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9999,
+          "box_xyxy": [
+            152.0,
+            176.0,
+            309.0,
+            481.0
+          ],
+          "maskPixels": 18351
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-1",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9996,
+          "box_xyxy": [
+            80.0,
+            116.0,
+            114.0,
+            191.0
+          ],
+          "maskPixels": 1081
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-2",
+          "classId": 39,
+          "className": "tennis racket",
+          "score": 0.999,
+          "box_xyxy": [
+            74.0,
+            333.0,
+            201.0,
+            399.0
+          ],
+          "maskPixels": 4315
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-3",
+          "classId": 1,
+          "className": "person",
+          "score": 0.9946,
+          "box_xyxy": [
+            210.0,
+            116.0,
+            249.0,
+            221.0
+          ],
+          "maskPixels": 2224
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-4",
+          "classId": 39,
+          "className": "tennis racket",
+          "score": 0.9775,
+          "box_xyxy": [
+            72.0,
+            150.0,
+            88.0,
+            168.0
+          ],
+          "maskPixels": 158
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-5",
+          "classId": 6,
+          "className": "bus",
+          "score": 0.9617,
+          "box_xyxy": [
+            2.0,
+            91.0,
+            59.0,
+            152.0
+          ],
+          "maskPixels": 2936
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-6",
+          "classId": 3,
+          "className": "car",
+          "score": 0.9457,
+          "box_xyxy": [
+            161.0,
+            116.0,
+            199.0,
+            147.0
+          ],
+          "maskPixels": 902
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-7",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8828,
+          "box_xyxy": [
+            237.0,
+            113.0,
+            254.0,
+            143.0
+          ],
+          "maskPixels": 261
+        },
+        {
+          "id": "mr-3862500489_6fd195d183_z.jpg-8",
+          "classId": 1,
+          "className": "person",
+          "score": 0.8826,
+          "box_xyxy": [
+            317.0,
+            101.0,
+            339.0,
+            141.0
+          ],
+          "maskPixels": 495
+        }
+      ]
+    }
+  ]
+}

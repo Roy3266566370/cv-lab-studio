@@ -1,0 +1,1341 @@
+/* ==========================================================================
+ * 首页（HomeAtlas）专用样式：全部以 ha- 前缀隔离，避免与工作台样式冲突
+ * ========================================================================== */
+
+/* ---------- 背景装饰层 ---------- */
+.ha-dots {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(99, 102, 241, 0.1) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(1300px 760px at 50% 0%, #000 28%, transparent 86%);
+  -webkit-mask-image: radial-gradient(1300px 760px at 50% 0%, #000 28%, transparent 86%);
+}
+
+.ha-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    620px circle at var(--cx, 50%) var(--cy, 20%),
+    rgba(99, 102, 241, 0.07),
+    transparent 62%
+  );
+}
+
+/* ---------- 滚动揭示 ---------- */
+.ha-reveal {
+  opacity: 0;
+  transform: translateY(20px);
+  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ha-reveal.in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- 按钮 ---------- */
+.ha-btn {
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 11px 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ha-btn-primary {
+  position: relative;
+  overflow: hidden;
+  background: var(--btn-gradient);
+  color: #fff;
+  box-shadow: 0 14px 30px -10px rgba(79, 70, 229, 0.65);
+}
+
+.ha-btn-primary::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -130%;
+  width: 60%;
+  height: 100%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: haBtnShine 3.8s ease-in-out infinite;
+}
+
+@keyframes haBtnShine {
+  0%,
+  62% {
+    left: -130%;
+  }
+  100% {
+    left: 170%;
+  }
+}
+
+.ha-btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 36px -10px rgba(6, 182, 212, 0.65);
+}
+
+.ha-btn-ghost {
+  background: rgba(255, 255, 255, 0.74);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+
+.ha-btn-ghost:hover {
+  transform: translateY(-2px);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
+/* ---------- 通用小件 ---------- */
+.ha-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.ha-dot-live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: haLivePulse 1.8s ease-out infinite;
+}
+
+@keyframes haLivePulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(5, 150, 105, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 9px rgba(5, 150, 105, 0);
+  }
+}
+
+.ha-cm {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  border-color: rgba(34, 211, 238, 0.62);
+  border-style: solid;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.ha-cm.tl { top: 8px; left: 8px; border-width: 1.5px 0 0 1.5px; }
+.ha-cm.tr { top: 8px; right: 8px; border-width: 1.5px 1.5px 0 0; }
+.ha-cm.bl { bottom: 8px; left: 8px; border-width: 0 0 1.5px 1.5px; }
+.ha-cm.br { bottom: 8px; right: 8px; border-width: 0 1.5px 1.5px 0; }
+
+/* ================= HERO ================= */
+.ha-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 34px;
+}
+
+.ha-hero-lens {
+  position: absolute;
+  right: -200px;
+  top: -240px;
+  width: 640px;
+  height: 640px;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(circle, transparent 57%, rgba(99, 102, 241, 0.09) 59%, transparent 62%),
+    radial-gradient(circle, transparent 69%, rgba(6, 182, 212, 0.08) 71%, transparent 74%),
+    radial-gradient(circle, transparent 82%, rgba(236, 72, 153, 0.06) 83.5%, transparent 86%);
+  animation: haLensSpin 80s linear infinite;
+}
+
+@keyframes haLensSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ha-hero-grid {
+  position: relative;
+  z-index: 2;
+  max-width: 820px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.ha-hero-grid .ha-hero-desc,
+.ha-hero-grid .ha-hero-stats {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.ha-hero-grid .ha-hero-desc {
+  max-width: 720px;
+}
+
+.ha-hero-grid .ha-traits {
+  justify-content: center;
+}
+
+@media (max-width: 1080px) {
+  .ha-hero {
+    padding: 24px 20px;
+  }
+}
+
+.ha-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  border: 1px solid rgba(79, 70, 229, 0.18);
+  margin-bottom: 16px;
+  animation: haFadeUp 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ha-eyebrow .ha-spark {
+  display: inline-block;
+  animation: haSparkTwinkle 2.4s ease-in-out infinite;
+}
+
+@keyframes haSparkTwinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.28) rotate(20deg);
+    opacity: 0.72;
+  }
+}
+
+@keyframes haFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.ha-hero-title {
+  font-size: clamp(28px, 3.2vw, 45px);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.24;
+  margin-bottom: 16px;
+}
+
+.ha-hero-title .ha-line {
+  display: block;
+  animation: haTitleIn 0.95s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ha-hero-title .ha-line:nth-child(2) {
+  animation-delay: 0.12s;
+}
+
+@keyframes haTitleIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+.ha-grad-text {
+  background: linear-gradient(120deg, #4f46e5 0%, #06b6d4 36%, #ec4899 76%, #4f46e5 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: haGradFlow 9s ease-in-out infinite;
+}
+
+@keyframes haGradFlow {
+  0%,
+  100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.ha-hero-desc {
+  font-size: 14.5px;
+  line-height: 1.78;
+  color: var(--text-secondary);
+  max-width: 660px;
+  margin-bottom: 20px;
+  animation: haFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.2s both;
+}
+
+.ha-hero-desc b {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.ha-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+  animation: haFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
+}
+
+.ha-trait {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  color: var(--text-secondary);
+}
+
+.ha-trait i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-secondary);
+}
+
+.ha-hero-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 620px;
+  animation: haFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.44s both;
+}
+
+@media (max-width: 620px) {
+  .ha-hero-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+.ha-stat {
+  padding: 11px 13px;
+  border-radius: var(--radius-inner);
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid var(--border-subtle);
+}
+
+.ha-stat-val {
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  background: var(--btn-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.ha-stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ================= 区块标题 ================= */
+.ha-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.ha-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ha-sec-title .ha-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  border: 1px solid rgba(79, 70, 229, 0.18);
+}
+
+.ha-sec-chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: var(--accent-secondary-soft);
+  color: var(--accent-secondary);
+}
+
+.ha-sec-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 5px;
+  max-width: 880px;
+}
+
+.ha-sec-aside {
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ================= 浅色玻璃舞台（剧场 / 星图共用） ================= */
+.ha-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  background:
+    radial-gradient(640px 320px at 14% 6%, rgba(103, 232, 249, 0.18), transparent 66%),
+    radial-gradient(680px 360px at 88% 8%, rgba(165, 180, 252, 0.22), transparent 66%),
+    radial-gradient(520px 280px at 50% 100%, rgba(244, 114, 182, 0.1), transparent 70%),
+    linear-gradient(180deg, #ffffff 0%, #f7f9ff 100%);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.ha-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(99, 102, 241, 0.13) 1px, transparent 1px);
+  background-size: 24px 24px;
+  opacity: 0.5;
+}
+
+.ha-stage .ha-cm {
+  border-color: rgba(79, 70, 229, 0.45);
+}
+
+.ha-stage-head {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.ha-stage-eyebrow {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  color: #0e7490;
+  text-transform: uppercase;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.ha-stage-title {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.ha-stage-desc {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  max-width: 780px;
+}
+
+.ha-stage-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid var(--border-subtle);
+  padding: 7px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ha-stage-foot {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.62);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ha-legend-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.ha-legend-inline span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* 四层视觉抽象剧场 */
+.ha-layer-grid {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+@media (max-width: 1080px) {
+  .ha-layer-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .ha-layer-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ha-layer-pane {
+  position: relative;
+  background: rgba(255, 255, 255, 0.84);
+  padding: 18px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  transition: background 0.25s ease;
+}
+
+.ha-layer-pane:hover {
+  background: #ffffff;
+}
+
+.ha-layer-pane::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--layer-color), transparent);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.ha-layer-pane:hover::after {
+  opacity: 1;
+}
+
+.ha-layer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ha-layer-num {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--layer-color) 14%, #fff);
+  color: color-mix(in srgb, var(--layer-color) 82%, #111827);
+}
+
+.ha-layer-formula {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.ha-layer-canvas {
+  width: 100%;
+  height: 196px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f9fbff 0%, #f1f5ff 100%);
+  border: 1px solid var(--border-subtle);
+  display: block;
+}
+
+.ha-layer-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ha-layer-desc {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+/* 知识脉络星图 */
+.ha-kg-bar {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.62);
+}
+
+.ha-kg-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ha-kg-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ha-kg-pill {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.ha-kg-pill:hover,
+.ha-kg-pill.active {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+}
+
+.ha-kg-canvas-wrap {
+  position: relative;
+  height: 440px;
+  width: 100%;
+}
+
+.ha-kg-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.ha-kg-tooltip {
+  position: absolute;
+  right: 22px;
+  bottom: 20px;
+  width: 320px;
+  z-index: 10;
+  background: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 18px 40px -14px rgba(79, 70, 229, 0.3);
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.ha-kg-tooltip.show {
+  opacity: 1;
+  transform: none;
+}
+
+@media (max-width: 820px) {
+  .ha-kg-tooltip {
+    position: static;
+    width: auto;
+    margin: 0 16px 16px;
+  }
+}
+
+.ha-kg-tip-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+  margin-bottom: 7px;
+}
+
+.ha-kg-tip-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.ha-kg-tip-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  margin-bottom: 9px;
+}
+
+.ha-kg-tip-formula {
+  font-size: 11px;
+  color: #0e7490;
+  background: rgba(6, 182, 212, 0.1);
+  border: 1px solid rgba(6, 182, 212, 0.3);
+  border-radius: 8px;
+  padding: 6px 9px;
+}
+
+.ha-kg-legend {
+  position: absolute;
+  left: 22px;
+  bottom: 20px;
+  z-index: 8;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+
+@media (max-width: 820px) {
+  .ha-kg-legend {
+    position: static;
+    margin: 12px 16px 0;
+    border-radius: 14px;
+  }
+}
+
+/* ================= 模块卡片 ================= */
+.ha-atlas-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 1100px) {
+  .ha-atlas-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .ha-atlas-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ha-mod-card {
+  position: relative;
+  overflow: hidden;
+  padding: 20px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s ease, border-color 0.24s ease;
+  will-change: transform;
+}
+
+.ha-mod-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 30%, #fff));
+  opacity: 0.85;
+}
+
+.ha-mod-card .ha-glow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    color-mix(in srgb, var(--accent) 16%, transparent),
+    transparent 62%
+  );
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.ha-mod-card .ha-edge {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  pointer-events: none;
+  background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 0%), var(--accent), transparent 62%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.ha-mod-card:hover .ha-glow,
+.ha-mod-card:hover .ha-edge {
+  opacity: 1;
+}
+
+.ha-mod-card:hover {
+  box-shadow: 0 28px 54px -22px color-mix(in srgb, var(--accent) 55%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.ha-mod-card.flash {
+  animation: haCardFlash 1.3s ease;
+}
+
+@keyframes haCardFlash {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 65%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 20px transparent;
+  }
+}
+
+.ha-mod-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ha-mod-code {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  color: color-mix(in srgb, var(--accent) 84%, #111827);
+}
+
+.ha-mod-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ha-layer-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.ha-layer-dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--dot);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+.ha-mod-visual {
+  position: relative;
+  height: 74px;
+  border-radius: 13px;
+  overflow: hidden;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent) 9%, #fff),
+    color-mix(in srgb, var(--accent) 3%, #fff)
+  );
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  display: grid;
+  place-items: center;
+}
+
+.ha-cap {
+  position: absolute;
+  left: 8px;
+  top: 7px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: color-mix(in srgb, var(--accent) 80%, #111827);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  padding: 1px 7px;
+  border-radius: 999px;
+  z-index: 2;
+}
+
+.ha-cap.right {
+  left: auto;
+  right: 8px;
+}
+
+.ha-micro {
+  width: 100%;
+  height: 100%;
+  color: var(--accent);
+  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ha-mod-card:hover .ha-micro {
+  transform: scale(1.04);
+}
+
+.ha-micro-kernel {
+  animation: haMicroSlide 6s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes haMicroSlide {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(200px);
+  }
+}
+
+.ha-micro-flow {
+  stroke-dasharray: 4 4;
+  animation: haMicroDash 1.6s linear infinite;
+}
+
+@keyframes haMicroDash {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+.ha-micro-blink {
+  animation: haMicroBlink 2.4s ease-in-out infinite;
+}
+
+@keyframes haMicroBlink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.ha-micro-float {
+  animation: haMicroFloat 4s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+@keyframes haMicroFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+.ha-mod-card:hover .ha-micro-kernel,
+.ha-mod-card:hover .ha-micro-flow,
+.ha-mod-card:hover .ha-micro-float {
+  animation-duration: 2.2s, 0.8s, 2s;
+}
+
+.ha-mod-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ha-mod-title {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ha-mod-count {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ha-mod-desc {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.66;
+}
+
+.ha-mod-labs {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ha-lab-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.ha-lab-row:hover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, #fff);
+  transform: translateX(3px);
+}
+
+.ha-lab-idx {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.ha-lab-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ha-lab-engine {
+  font-size: 10px;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid var(--border-subtle);
+}
+
+.ha-lab-arrow {
+  font-style: normal;
+  color: var(--accent);
+  transition: transform 0.18s ease;
+}
+
+.ha-lab-row:hover .ha-lab-arrow {
+  transform: translateX(3px);
+}
+
+.ha-mod-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ha-mod-tag {
+  font-size: 11px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.76);
+  color: var(--text-secondary);
+}
+
+.ha-mod-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 11px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.36);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ha-mod-enter {
+  font-weight: 700;
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ha-mod-enter span {
+  transition: transform 0.2s ease;
+}
+
+.ha-mod-card:hover .ha-mod-enter span {
+  transform: translateX(4px);
+}
+
+/* ================= 语义色图例 ================= */
+.ha-legend-card {
+  overflow: hidden;
+}
+
+.ha-legend-toggle {
+  width: 100%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  text-align: left;
+  font-family: var(--font-sans);
+}
+
+.ha-legend-toggle .left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ha-legend-toggle .t {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ha-legend-toggle .s {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ha-legend-toggle .right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ha-legend-toggle .chev {
+  transition: transform 0.25s ease;
+}
+
+.ha-legend-body {
+  display: none;
+  padding: 16px 20px 20px;
+  border-top: 1px solid var(--border-subtle);
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.ha-legend-card.open .ha-legend-body {
+  display: flex;
+}
+
+.ha-legend-card.open .chev {
+  transform: rotate(180deg);
+}
+
+.ha-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  flex: 1;
+  min-width: 300px;
+}
+
+.ha-swatch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: var(--bg-surface-alt);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+}
+
+.ha-swatch i {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+.ha-swatch em {
+  font-style: normal;
+  color: var(--text-muted);
+}
+
+.ha-legend-demo {
+  width: 340px;
+  max-width: 100%;
+  border-radius: 14px;
+  background: #0b1224;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  padding: 8px;
+}
+
+.ha-legend-demo svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ================= 页脚 ================= */
+.ha-footer {
+  border-top: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-radius: var(--radius-card);
+}
+
+.ha-footer-inner {
+  padding: 18px 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ha-footer-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px dashed rgba(99, 102, 241, 0.4);
+  background: rgba(241, 245, 255, 0.82);
+  color: var(--accent-primary);
+  font-weight: 600;
+}
+
+/* ================= 实验室悬浮预览 ================= */
+.ha-lab-preview {
+  position: fixed;
+  z-index: 80;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  box-shadow: 0 22px 44px -14px rgba(15, 23, 42, 0.65);
+  color: #e2e8f0;
+  opacity: 0;
+  transform: translateY(6px);
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.ha-lab-preview.show {
+  opacity: 1;
+  transform: none;
+}
+
+.ha-lp-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ha-lp-engine {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.16);
+  color: #67e8f9;
+}
+
+.ha-lp-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.ha-lp-sub {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.6;
+}
+
+.ha-lp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.ha-lp-tags span {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}

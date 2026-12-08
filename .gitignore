@@ -1,0 +1,10 @@
+node_modules/
+dist/
+tsconfig.tsbuildinfo
+*.local
+.DS_Store
+Thumbs.db
+*.pdf
+.arts/
+.codeartsdoer/
+.kiro/

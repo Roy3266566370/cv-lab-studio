@@ -1,0 +1,42 @@
+{
+  "name": "cv-lab-studio",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "纯前端计算机视觉算法过程可视化平台（CV-Lab Studio）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 4173",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "export-assets": "python -B scripts/export_lab_assets.py",
+    "export-lab7": "python -B scripts/export_lab7_assets.py",
+    "sync-face-models": "node scripts/copy_face_models.mjs",
+    "sync-vision-models": "node scripts/sync_mediapipe_models.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.3.0",
+    "@vladmandic/face-api": "^1.7.15",
+    "echarts": "5.6.0",
+    "framer-motion": "12.4.7",
+    "katex": "^0.16.47",
+    "lucide-react": "0.475.0",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "react-router-dom": "7.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.0.9",
+    "@testing-library/react": "16.2.0",
+    "@types/katex": "^0.16.8",
+    "@types/react": "19.0.10",
+    "@types/react-dom": "19.0.4",
+    "@vitejs/plugin-react": "4.3.4",
+    "jsdom": "26.0.0",
+    "tailwindcss": "4.0.9",
+    "typescript": "5.7.3",
+    "vite": "6.2.0",
+    "vitest": "3.0.7"
+  }
+}

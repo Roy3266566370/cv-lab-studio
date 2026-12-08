@@ -1,0 +1,48 @@
+:root {
+  /* 字体与数字对齐 */
+  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+
+  /* 方案 B：镜头镀膜浅色底与磨砂玻璃层级 */
+  --bg-page: #FAFBFD;
+  --bg-surface: rgba(255, 255, 255, 0.78);
+  --bg-surface-solid: #FFFFFF;
+  --bg-surface-alt: rgba(241, 245, 255, 0.72);
+  --bg-glass: rgba(255, 255, 255, 0.68);
+  --bg-stage-light: #F3F6FC;
+  --bg-stage-dark: #11162B;
+
+  /* 文字层级 */
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+
+  /* 边界与圆角 */
+  --border-subtle: rgba(148, 163, 184, 0.28);
+  --border-strong: rgba(99, 102, 241, 0.35);
+  --radius-card: 20px;
+  --radius-inner: 14px;
+  --radius-pill: 999px;
+
+  /* 主辅科技色与棱镜光带 */
+  --accent-primary: #4F46E5;
+  --accent-primary-soft: rgba(79, 70, 229, 0.09);
+  --accent-secondary: #06B6D4;
+  --accent-secondary-soft: rgba(6, 182, 212, 0.11);
+  --accent-gradient: linear-gradient(90deg, #06B6D4 0%, #6366F1 50%, #EC4899 100%);
+  --btn-gradient: linear-gradient(135deg, #4F46E5 0%, #06B6D4 100%);
+
+  /* 弥散柔和阴影 */
+  --shadow-card: 0 14px 36px -16px rgba(79, 70, 229, 0.14), 0 1px 2px rgba(15, 23, 42, 0.03);
+  --shadow-hover: 0 22px 44px -14px rgba(79, 70, 229, 0.22), 0 0 0 1px rgba(99, 102, 241, 0.25);
+
+  /* 方案 B 光学参数 */
+  --bracket-opacity: 0.35;
+  --card-blur: 18px;
+
+  /* 全站统一 CV 算法语义色 */
+  --sem-inlier: #059669;
+  --sem-outlier: #E11D48;
+  --sem-anchor: #D97706;
+  --sem-mask: #7C3AED;
+}

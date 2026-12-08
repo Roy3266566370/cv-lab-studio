@@ -1,0 +1,192 @@
+{
+  "generatedAt": "2026-11-27T11:42:54.549019+08:00",
+  "sourceRoot": "E:\\代码\\计算机视觉实验",
+  "samples": [
+    {
+      "id": "lena",
+      "label": "Lena 标准测试图",
+      "url": "data/samples/lena.png",
+      "width": 510,
+      "height": 512
+    },
+    {
+      "id": "cat",
+      "label": "猫咪纹理测试图",
+      "url": "data/samples/cat.png",
+      "width": 450,
+      "height": 300
+    },
+    {
+      "id": "fusion1",
+      "label": "双图融合源 A",
+      "url": "data/samples/fusion1.png",
+      "width": 256,
+      "height": 253
+    },
+    {
+      "id": "fusion2",
+      "label": "双图融合源 B",
+      "url": "data/samples/fusion2.png",
+      "width": 254,
+      "height": 251
+    },
+    {
+      "id": "rice",
+      "label": "米粒形态与边缘图",
+      "url": "data/samples/rice.png",
+      "width": 254,
+      "height": 257
+    },
+    {
+      "id": "eiffel1",
+      "label": "埃菲尔铁塔视角 1",
+      "url": "data/samples/Eiffel_1.jpg",
+      "width": 449,
+      "height": 293
+    },
+    {
+      "id": "in1",
+      "label": "拼接左视图 in1",
+      "url": "data/samples/in1.png",
+      "width": 480,
+      "height": 640
+    },
+    {
+      "id": "in2",
+      "label": "拼接右视图 in2",
+      "url": "data/samples/in2.png",
+      "width": 478,
+      "height": 640
+    }
+  ],
+  "modules": {
+    "m1-stitch": {
+      "status": "ok",
+      "files": [
+        "data/m1-stitch/in1.png",
+        "data/m1-stitch/in2.png",
+        "data/m1-stitch/sift_kp_img1.png",
+        "data/m1-stitch/sift_kp_img2.png",
+        "data/m1-stitch/sift_good_matches.png",
+        "data/m1-stitch/sift_inlier_matches.png",
+        "data/m1-stitch/sift_overlap_vis.png",
+        "data/m1-stitch/sift_panorama.png",
+        "data/m1-stitch/direct_stitch.jpg",
+        "data/m1-stitch/feather_stitch.jpg",
+        "data/m1-stitch/stitch_trace.json"
+      ]
+    },
+    "m2-classify": {
+      "status": "ok",
+      "files": [
+        "data/m2-classify/bovw_keypoints.png",
+        "data/m2-classify/bovw.json",
+        "models/lenet5-weights.json",
+        "data/m2-classify/lenet/mnist-0.png",
+        "data/m2-classify/lenet/mnist-1.png",
+        "data/m2-classify/lenet/mnist-2.png",
+        "data/m2-classify/lenet/mnist-3.png",
+        "data/m2-classify/lenet/mnist-4.png",
+        "data/m2-classify/lenet/mnist-5.png",
+        "data/m2-classify/lenet/mnist-6.png",
+        "data/m2-classify/lenet/mnist-7.png",
+        "data/m2-classify/lenet/mnist-8.png",
+        "data/m2-classify/lenet/mnist-9.png",
+        "data/m2-classify/lenet/handwritten.jpg",
+        "data/m2-classify/lenet/lenet_meta.json",
+        "data/m2-classify/cifar/resnet18-test-00003.png",
+        "data/m2-classify/cifar/resnet18-test-00004.png",
+        "data/m2-classify/cifar/resnet18-test-00006.png",
+        "data/m2-classify/cifar/resnet18-test-00007.png",
+        "data/m2-classify/cifar/resnet18-test-00008.png",
+        "data/m2-classify/cifar/resnet18-test-00009.png",
+        "data/m2-classify/cifar/resnet18-test-00011.png",
+        "data/m2-classify/cifar/resnet18-test-00012.png",
+        "data/m2-classify/cifar/resnet18-test-00000.png",
+        "data/m2-classify/cifar/resnet18-test-00001.png",
+        "data/m2-classify/cifar/resnet18-test-00002.png",
+        "data/m2-classify/cifar/resnet18-test-00005.png",
+        "data/m2-classify/cifar/resnet18-test-00010.png",
+        "data/m2-classify/cifar/resnet18-test-00023.png",
+        "data/m2-classify/cifar/resnet18-test-00029.png",
+        "data/m2-classify/cifar/resnet18-test-00033.png",
+        "data/m2-classify/cifar100.json"
+      ]
+    },
+    "m3-fcn": {
+      "status": "ok",
+      "files": [
+        "data/m3-fcn/03_rider_input.png",
+        "data/m3-fcn/04_rider_ground_truth.png",
+        "data/m3-fcn/05_fcn32_pred_label.png",
+        "data/m3-fcn/05_fcn16_pred_label.png",
+        "data/m3-fcn/05_fcn8_pred_label.png",
+        "data/m3-fcn/fcn_data.json"
+      ]
+    },
+    "m4-detection": {
+      "status": "ok",
+      "files": [
+        "data/m4-detection/traffic.jpg",
+        "data/m4-detection/yolov3.json",
+        "data/m4-detection/frcnn_000000540502.jpg",
+        "data/m4-detection/frcnn_000000441247.jpg",
+        "data/m4-detection/faster_rcnn.json",
+        "data/m4-detection/mrcnn_12283150_12d37e6389_z.jpg",
+        "data/m4-detection/mrcnn_2383514521_1fc8d7b0de_z.jpg",
+        "data/m4-detection/mrcnn_3862500489_6fd195d183_z.jpg",
+        "data/m4-detection/mask_rcnn.json",
+        "data/m4-detection/solvay.jpg",
+        "data/m4-detection/series1.jpg",
+        "data/m4-detection/series2.jpg",
+        "data/m4-detection/series3.jpg",
+        "data/m4-detection/series4.jpg",
+        "data/m4-detection/series5.jpg",
+        "data/m4-detection/series6.jpg",
+        "data/m4-detection/classic_detect.json",
+        "data/m4-detection/yolov1/imgs/9098.png",
+        "data/m4-detection/yolov1/imgs/9821.png",
+        "data/m4-detection/yolov1/imgs/9765.png",
+        "data/m4-detection/yolov1/imgs/9963.png",
+        "data/m4-detection/yolov1/imgs/9813.png",
+        "data/m4-detection/yolov1/imgs/9281.png",
+        "data/m4-detection/yolov1/imgs/9311.png",
+        "data/m4-detection/yolov1/imgs/9304.png",
+        "data/m4-detection/yolov1/imgs/9686.png",
+        "data/m4-detection/yolov1/imgs/9131.png",
+        "data/m4-detection/yolov1/imgs/9769.png",
+        "data/m4-detection/yolov1/imgs/9517.png",
+        "data/m4-detection/yolov1/imgs/9262.png",
+        "data/m4-detection/yolov1/imgs/9164.png",
+        "data/m4-detection/yolov1/imgs/9056.png",
+        "data/m4-detection/yolov1/imgs/9968.png",
+        "data/m4-detection/yolov1/imgs/9113.png",
+        "data/m4-detection/yolov1/imgs/9453.png",
+        "data/m4-detection/yolov1/yolov1.json"
+      ]
+    },
+    "m5-face": {
+      "status": "ok",
+      "files": [
+        "data/m5-face/result.jpg",
+        "data/m5-face/result_group.jpg",
+        "data/m5-face/group_clean.jpg",
+        "data/m5-face/hopkins_ref.jpg",
+        "data/m5-face/hopkins_probe.jpg",
+        "data/m5-face/retina_test.jpg",
+        "data/m5-face/crops/face_0_raw.jpg",
+        "data/m5-face/crops/face_0_aligned.jpg",
+        "data/m5-face/crops/face_1_raw.jpg",
+        "data/m5-face/crops/face_1_aligned.jpg",
+        "data/m5-face/crops/face_2_raw.jpg",
+        "data/m5-face/crops/face_2_aligned.jpg",
+        "data/m5-face/crops/face_3_raw.jpg",
+        "data/m5-face/crops/face_3_aligned.jpg",
+        "data/m5-face/crops/face_4_raw.jpg",
+        "data/m5-face/crops/face_4_aligned.jpg",
+        "data/m5-face/face_recognition.json"
+      ]
+    }
+  },
+  "warnings": []
+}
