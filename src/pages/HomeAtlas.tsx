@@ -104,7 +104,7 @@ export const HomeAtlas: React.FC = () => {
           <div>
             <div className="ha-eyebrow mono">
               <Sparkles className="h-3.5 w-3.5" />
-              SPECTRAL GLASS · 纯前端算法过程解剖台
+              计算机视觉课程 · 算法过程可视化平台
             </div>
 
             <h1 className="ha-hero-title">
@@ -115,26 +115,26 @@ export const HomeAtlas: React.FC = () => {
             </h1>
 
             <p className="ha-hero-desc">
-              融合<b>纯 TypeScript 实时视觉算子核（L1）</b>、<b>浏览器 LeNet-5 逐层白盒推理（L2）</b>与
-              <b>课程真实上机实验数据包（L3）</b>。支持步进拆解、参数即时联动、公式伪代码同步高亮与「外浅内暗观察窗」一键切换。
+              把课程第 1–7 章的核心算法拆成可单步执行的交互实验：每一步都能看到中间结果，调整参数即时重算。
+              传统算子在浏览器中实时计算，深度模型逐层推理，并接入<b>7 次上机实验的真实数据</b>。
             </p>
 
             <div className="ha-traits">
               <span className="ha-trait">
                 <i />
-                零后端纯静态运行
+                算法逐步拆解
               </span>
               <span className="ha-trait">
                 <i />
-                <b className="mono">{TOTAL_LAB_COUNT}</b> 个交互式算法实验室
+                参数即时联动
               </span>
               <span className="ha-trait">
                 <i />
-                LeNet 手写毫秒级推理
+                公式与伪代码同步高亮
               </span>
               <span className="ha-trait">
                 <i />
-                外浅内暗双模式画布
+                摄像头实时体验
               </span>
             </div>
 
@@ -143,25 +143,25 @@ export const HomeAtlas: React.FC = () => {
                 <div className="ha-stat-val mono">
                   <CountUp value={TOTAL_LAB_COUNT} />
                 </div>
-                <div className="ha-stat-label">交互式算法实验室</div>
+                <div className="ha-stat-label">交互式实验</div>
               </div>
               <div className="ha-stat">
                 <div className="ha-stat-val mono">
                   <CountUp value={MODULE_REGISTRY.length} />
                 </div>
-                <div className="ha-stat-label">核心课程模块</div>
+                <div className="ha-stat-label">课程模块</div>
               </div>
               <div className="ha-stat">
                 <div className="ha-stat-val mono">
                   <CountUp value={7} />
                 </div>
-                <div className="ha-stat-label">课程章节全覆盖</div>
+                <div className="ha-stat-label">覆盖章节</div>
               </div>
               <div className="ha-stat">
                 <div className="ha-stat-val mono">
-                  <CountUp value={3} />
+                  <CountUp value={7} />
                 </div>
-                <div className="ha-stat-label">层计算引擎</div>
+                <div className="ha-stat-label">次上机实验</div>
               </div>
             </div>
           </div>
