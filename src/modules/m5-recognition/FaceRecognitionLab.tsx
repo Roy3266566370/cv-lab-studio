@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserCheck, UserX } from 'lucide-react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { AuditFilterPanel, type AuditFilterItem } from '../../components/workbench/AuditFilterPanel';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -13,7 +14,8 @@ import {
   loadJsonAsset,
   resolveAssetUrl,
 } from '../../core/assetLoader';
-import type { PipelineStep } from '../../core/types';
+import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
+import { FACE_FLOWCHART, FACENET_EMBED_FLOWCHART, RETINAFACE_ALIGN_FLOWCHART } from './flowcharts';
 
 interface FaceRecord {
   id: string;
@@ -96,6 +98,9 @@ const STEPS: PipelineStep[] = [
     highlightLines: [4, 5],
   },
 ];
+
+const RETINAFACE_STEPS = STEPS.slice(0, 2);
+const FACENET_STEPS = STEPS.slice(2, 5);
 
 /** 128D 特征向量的前端 32 维指纹色带 + 逐维 |e₁−e₂| 差异条形 */
 const PairFingerprint: React.FC<{ a: number[]; b: number[] }> = ({ a, b }) => {
@@ -220,8 +225,15 @@ const DistHistogram: React.FC<{ values: number[]; tau: number; onTau: (t: number
   );
 };
 
-export const FaceRecognitionLab: React.FC = () => {
-  const [step, setStep] = useState(0);
+export const FaceRecognitionLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const isRetinaFocus = focusMode === 'retinaface-align';
+  const isFaceNetFocus = focusMode === 'facenet-embed';
+  const visibleSteps = isRetinaFocus ? RETINAFACE_STEPS : isFaceNetFocus ? FACENET_STEPS : STEPS;
+  const stepOffset = isFaceNetFocus ? 2 : 0;
+  const [step, setStep] = useState(() => isRetinaFocus || isFaceNetFocus
+    ? stepOffset
+    : Math.max(0, STEPS.findIndex(({ id }) => id === initialView)));
+  const localStep = step - stepOffset;
   const [asset, setAsset] = useState<FaceRecognitionAsset | null>(null);
   const [groupImg, setGroupImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(500, 375),
@@ -267,11 +279,11 @@ export const FaceRecognitionLab: React.FC = () => {
       if (step === 1) {
         setAlignProgress((prev) => (prev >= 1 ? 0 : Number((prev + 0.04 * speed).toFixed(2))));
       } else {
-        setStep((prev) => (prev + 1) % STEPS.length);
+        setStep((prev) => stepOffset + (prev - stepOffset + 1) % visibleSteps.length);
       }
     }, 55);
     return () => window.clearInterval(id);
-  }, [isPlaying, step, speed]);
+  }, [isPlaying, step, speed, stepOffset, visibleSteps.length]);
 
   const selectedFace = asset?.faces?.[selectedFaceIdx] ?? asset?.faces?.[0] ?? null;
 
@@ -304,15 +316,15 @@ export const FaceRecognitionLab: React.FC = () => {
 
       const isMatched = f.distToRef < tau;
       const isSel = globalIdx === selectedFaceIdx;
-      const boxColor = isMatched ? '#059669' : '#E11D48';
+      const boxColor = isRetinaFocus ? '#0369A1' : isMatched ? '#059669' : '#E11D48';
 
       ctx.strokeStyle = isSel ? '#06B6D4' : boxColor;
       ctx.lineWidth = isSel ? 3 : 2;
       ctx.strokeRect(rx, ry, rw, rh);
 
-      const tag = isMatched
-        ? `Hopkins (d=${f.distToRef.toFixed(2)})`
-        : `Unknown (d=${f.distToRef.toFixed(2)})`;
+      const tag = isRetinaFocus
+        ? `s=${f.score.toFixed(2)}`
+        : isMatched ? `Hopkins (d=${f.distToRef.toFixed(2)})` : `Unknown (d=${f.distToRef.toFixed(2)})`;
       ctx.font = 'bold 10px monospace';
       const tw = ctx.measureText(tag).width + 8;
       ctx.fillStyle = boxColor;
@@ -329,7 +341,7 @@ export const FaceRecognitionLab: React.FC = () => {
         });
       }
     }
-  }, [step, groupImg, asset, selectedFaceIdx, showLandmarks, tau]);
+  }, [step, groupImg, asset, selectedFaceIdx, showLandmarks, tau, isRetinaFocus]);
 
   // Step 1: 5 关键点从原局部坐标向 160x160 标准正面模板插值对齐几何动画
   useEffect(() => {
@@ -667,6 +679,13 @@ export const FaceRecognitionLab: React.FC = () => {
 
   const faceLive: LiveSubstitutionBlock[] = useMemo(() => {
     if (!selectedFace) return [];
+    if (step === 0 && isRetinaFocus) {
+      return [{
+        label: '当前选中人脸的检测结果',
+        expression: `box_xyxy = [${selectedFace.box_xyxy.map(Math.round).join(', ')}]`,
+        result: `置信度 ${selectedFace.score.toFixed(4)} · ${selectedFace.landmarks5.length} 个关键点`,
+      }];
+    }
     if (step === 1 && affineParams) {
       return [
         {
@@ -704,26 +723,49 @@ export const FaceRecognitionLab: React.FC = () => {
         verdictTone: selectedFace.distToRef < tau ? 'success' : 'danger',
       },
     ];
-  }, [selectedFace, step, affineParams, alignProgress, fpPair, tau, pairDist, selectedFaceIdx, asset]);
+  }, [selectedFace, step, isRetinaFocus, affineParams, alignProgress, fpPair, tau, pairDist, selectedFaceIdx, asset]);
 
-  const handleStepChange = (index: number) => {
-    if (index === 1) setIsPlaying(false);
-    setStep(index);
+  const handleStepChange = (localIndex: number) => {
+    const rawIndex = localIndex + stepOffset;
+    if (rawIndex === 1) setIsPlaying(false);
+    setStep(rawIndex);
   };
 
   return (
     <AlgorithmWorkbench
-      title="端到端人脸识别系统：RetinaFace 检测对齐 → FaceNet 度量拒识（含选做联调）"
-      subtitle="完整串联上机 6 人脸检测、五官相似变换正面矫正、128D 超球面嵌入、对称欧氏距离阈值判定与选做要求的端到端系统联调输出"
+      title={isRetinaFocus
+        ? 'RetinaFace 人脸检测与 5 点相似变换对齐'
+        : isFaceNetFocus
+          ? 'FaceNet 128D 特征嵌入与欧氏距离拒识'
+          : '端到端人脸识别系统：RetinaFace 检测对齐 → FaceNet 度量拒识（含选做联调）'}
+      subtitle={isRetinaFocus
+        ? '在合影中选择一张人脸，查看检测框和五官关键点，再对照相似变换前后的裁剪。'
+        : isFaceNetFocus
+          ? '比较归一化嵌入、配对欧氏距离与底库匹配结果，观察阈值变化引起的误识和误拒。'
+          : '完整串联上机 6 人脸检测、五官相似变换正面矫正、128D 超球面嵌入、对称欧氏距离阈值判定与选做要求的端到端系统联调输出'}
       engine="L1+L3"
-      steps={STEPS}
-      currentStep={step}
+      steps={visibleSteps}
+      currentStep={localStep}
       onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={isRetinaFocus ? RETINAFACE_ALIGN_FLOWCHART : isFaceNetFocus ? FACENET_EMBED_FLOWCHART : FACE_FLOWCHART}
+          currentStep={localStep}
+          onStepChange={handleStepChange}
+          liveMetrics={{
+            det: selectedFace ? `s=${selectedFace.score.toFixed(2)}` : undefined,
+            sim: affineParams ? `θ=${affineParams.theta.toFixed(0)}°` : undefined,
+            emb: '128D',
+            th: `τ=${tau.toFixed(2)}`,
+          }}
+        />
+      }
       isPlaying={isPlaying}
       onTogglePlay={() => setIsPlaying((p) => !p)}
       speed={speed}
       onSpeedChange={setSpeed}
       enableMacroTour
+      defaultInspectorTab={isRetinaFocus ? 'formula' : undefined}
       onReset={() => {
         setIsPlaying(false);
         setTau(asset?.defaultThreshold ?? 0.95);
@@ -731,7 +773,7 @@ export const FaceRecognitionLab: React.FC = () => {
       }}
       toolbarExtra={
         <div className="flex flex-wrap items-center gap-1.5">
-          {(asset?.faces ?? []).map((f, idx) => (
+          {(asset?.faces ?? []).map((f, idx) => (!isRetinaFocus || f.sourceKey === 'group') && (
             <button
               key={f.id}
               type="button"
@@ -764,14 +806,20 @@ export const FaceRecognitionLab: React.FC = () => {
           enableAutoCanvasProbe={step === 0}
           captionLeft={
             step === 0
-              ? '点击合影中任意一张人脸即可选中；绿框=与底库距离 < τ 识别通过，红框=超出阈值判为 Unknown'
+              ? isRetinaFocus
+                ? '点击合影中的人脸，查看检测置信度、边界框与五官关键点。'
+                : '点击合影中任意一张人脸即可选中；绿框=与底库距离 < τ 识别通过，红框=超出阈值判为 Unknown'
               : step === 1
                 ? '播放或拖动插值滑块，观察倾斜 5 关键点如何经相似变换对齐至 160×160 标准五官模板'
                 : step === 4
                   ? '拖动 τ 闸门观察每张待测脸在数线上的接收/拒识落点实时迁移，下方终端表为完整系统输出'
-                  : '点击距离矩阵任意单元格对比两张人脸裁剪图及其实测 128D 欧氏距离'
+                  : isFaceNetFocus && step === 2
+                    ? '查看 128D 嵌入的二维投影，并选择一张人脸与底库核验。'
+                    : '点击距离矩阵任意单元格对比两张人脸裁剪图及其实测 128D 欧氏距离'
           }
-          captionRight={`当前阈值 τ = ${tau.toFixed(2)} · 选中样本 d = ${(selectedFace?.distToRef ?? 0).toFixed(4)}`}
+          captionRight={isRetinaFocus
+            ? selectedFace ? `选中人脸置信度 ${selectedFace.score.toFixed(4)}` : undefined
+            : `当前阈值 τ = ${tau.toFixed(2)} · 选中样本 d = ${(selectedFace?.distToRef ?? 0).toFixed(4)}`}
         >
           {step === 0 && (
             <canvas
@@ -911,10 +959,10 @@ export const FaceRecognitionLab: React.FC = () => {
         <>
           <div className="spectral-panel space-y-3 p-3.5 text-xs">
             <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
-              开集识别欧氏距离阈值 τ 与配对核验
+              {isRetinaFocus ? '关键点与对齐设置' : '开集识别欧氏距离阈值 τ 与配对核验'}
             </div>
 
-            <div>
+            {!isRetinaFocus && <div>
               <div className="mb-1 flex justify-between">
                 <span>欧氏距离判定阈值 τ</span>
                 <span className="mono font-bold" style={{ color: 'var(--accent-primary)' }}>
@@ -929,7 +977,7 @@ export const FaceRecognitionLab: React.FC = () => {
                 value={tau}
                 onChange={(e) => setTau(Number(e.target.value))}
               />
-            </div>
+            </div>}
 
             {step === 0 && (
               <label className="flex cursor-pointer items-center gap-2">
@@ -972,9 +1020,27 @@ export const FaceRecognitionLab: React.FC = () => {
             )}
           </div>
 
-          {/* 一键门禁预设：通过调节 τ 观察 FAR / FRR 权衡 */}
           <ScenarioPresetBar
-            presets={[
+            presets={isRetinaFocus ? [
+              {
+                id: 'retina-landmarks',
+                label: '查看 5 个关键点',
+                observation: '观察合影中人脸框与双眼、鼻尖、嘴角的定位。',
+                onApply: () => {
+                  handleStepChange(0);
+                  setShowLandmarks(true);
+                },
+              },
+              {
+                id: 'retina-align',
+                label: '比较对齐前后',
+                observation: '拖动对齐进度，比较原始人脸裁剪与 160×160 模板中的五官位置。',
+                onApply: () => {
+                  handleStepChange(1);
+                  setAlignProgress(0);
+                },
+              },
+            ] : [
               {
                 id: 'loose-gate',
                 label: '宽松门禁 τ=1.25',
@@ -1012,7 +1078,7 @@ export const FaceRecognitionLab: React.FC = () => {
           />
         </>
       }
-      analysisSlot={
+      analysisSlot={isRetinaFocus ? undefined : (
         <>
           <div className="spectral-panel space-y-3 p-3.5 text-xs">
 
@@ -1130,7 +1196,7 @@ export const FaceRecognitionLab: React.FC = () => {
             )}
           </div>
         </>
-      }
+      )}
       formulaSlot={
         <FormulaCodeCard
           title={activeStep.formulaTitle ?? activeStep.title}
@@ -1144,30 +1210,35 @@ export const FaceRecognitionLab: React.FC = () => {
       insightSlot={
         <div className="spectral-panel space-y-2.5 p-3.5 text-xs leading-relaxed">
           <div className="font-bold" style={{ color: 'var(--text-primary)' }}>
-            开集识别原理与观察要点
+            {isRetinaFocus ? '检测与对齐观察要点' : '开集识别原理与观察要点'}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
-            RetinaFace 同步回归人脸框与 5 关键点；相似变换把倾斜五官对齐到 160×160 正面模板；
-            FaceNet 将人脸映射到 L2 单位超球面的 128D 嵌入，同一身份特征聚拢。
+            {isRetinaFocus
+              ? 'RetinaFace 同时预测人脸边界框与双眼、鼻尖、两侧嘴角的位置。点击人脸查看检测置信度，再对照人脸框内的五官分布。'
+              : isFaceNetFocus
+                ? 'FaceNet 将对齐人脸映射到 L2 单位超球面的 128D 嵌入。同一身份的样本通常比不同身份的样本更接近。'
+                : 'RetinaFace 同步回归人脸框与 5 关键点；相似变换把倾斜五官对齐到 160×160 正面模板；FaceNet 将人脸映射到 L2 单位超球面的 128D 嵌入，同一身份特征聚拢。'}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
-            最近邻距离 d 与阈值 τ 比较：d &lt; τ 判为底库身份，否则拒识 Unknown。τ 越小越严格（FRR↑），
-            越大越宽松（FAR↑），需用同人/异人距离分布标定。
+            {isRetinaFocus
+              ? '相似变换用同一旋转、尺度和平移将五官对齐到 160×160 正面模板。对比插值过程中的五个点与模板靶点。'
+              : '最近邻距离 d 与阈值 τ 比较：d < τ 判为底库身份，否则拒识 Unknown。τ 越小越严格（FRR↑），越大越宽松（FAR↑），需用同人/异人距离分布标定。'}
           </div>
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
             style={{ background: 'var(--bg-surface-alt)', color: 'var(--text-muted)' }}
           >
-            当前 τ={tau.toFixed(2)} · 接受 {asset?.faces.slice(1).filter((f) => f.distToRef < tau).length ?? 0} · 拒识{' '}
-            {asset?.faces.slice(1).filter((f) => f.distToRef >= tau).length ?? 0}
+            {isRetinaFocus
+              ? `合影检出 ${(asset?.faces ?? []).filter((f) => f.sourceKey === 'group').length} 张人脸 · 每张 5 个关键点`
+              : `当前 τ=${tau.toFixed(2)} · 接受 ${gateAcceptCount} · 拒识 ${gateRejectCount}`}
           </div>
         </div>
       }
       stageFooterSlot={
         <ProcessFlowStrip
-          title="人脸识别分镜胶片带：检测 → 对齐 → 嵌入 → 最近邻 → τ 闸门"
+          title={isRetinaFocus ? 'RetinaFace 检测与对齐流程' : isFaceNetFocus ? 'FaceNet 嵌入与距离拒识流程' : '人脸识别分镜胶片带：检测 → 对齐 → 嵌入 → 最近邻 → τ 闸门'}
           compact
-          currentStep={step}
+          currentStep={localStep}
           onStepSelect={handleStepChange}
           nodes={[
             {
@@ -1232,7 +1303,7 @@ export const FaceRecognitionLab: React.FC = () => {
                 </div>
               ),
             },
-          ]}
+          ].slice(stepOffset, stepOffset + visibleSteps.length)}
         />
       }
     />

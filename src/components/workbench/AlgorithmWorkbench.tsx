@@ -34,6 +34,8 @@ export interface AlgorithmWorkbenchProps {
   insightSlot?: React.ReactNode;
   /** 左侧舞台正下方插槽（推荐放置带缩略图的 ProcessFlowStrip） */
   stageFooterSlot?: React.ReactNode;
+  /** 主解剖台正上方插槽（推荐放置从输入到输出的 AlgorithmFlowchartPanel） */
+  flowchartSlot?: React.ReactNode;
   /** 默认激活的右侧 Tab */
   defaultInspectorTab?: InspectorTabKey;
   /** 开启宏观自动导览：顶栏出现「自动导览」按钮，跨步骤顺序推进并展示导览字幕 */
@@ -83,6 +85,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
   formulaSlot,
   insightSlot,
   stageFooterSlot,
+  flowchartSlot,
   defaultInspectorTab = 'analysis',
   enableMacroTour = false,
 }) => {
@@ -219,6 +222,9 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
         </div>
       </div>
 
+      {/* 可选：从输入到输出的算法全流程与关键代码联动面板 */}
+      {flowchartSlot}
+
       {/* 主解剖台玻璃容器 */}
       {/* overflow-x-clip 不创建滚动容器，左侧舞台 sticky 才能生效 */}
       <section className="spectral-card vf-corners overflow-x-clip">
@@ -231,6 +237,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
           speed={speed}
           onSpeedChange={onSpeedChange}
           onReset={onReset}
+          showControls={false}
         />
 
         {/* 当前步骤摘要提示条：紧凑单行，快捷键提示降为轻量角标 */}

@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Images } from 'lucide-react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { FCN_FLOWCHART } from './flowcharts';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
@@ -442,6 +444,19 @@ export const DeconvFcnLab: React.FC = () => {
       steps={STEPS}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={FCN_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={{
+            up32: `演示 s=${stride}`,
+            o32: `${(fcnData.fullresAcc.fcn32 * 100).toFixed(2)}%`,
+            o16: `${(fcnData.fullresAcc.fcn16 * 100).toFixed(2)}%`,
+            o8: `${(fcnData.fullresAcc.fcn8 * 100).toFixed(2)}%`,
+          }}
+        />
+      }
       enableMacroTour
       isPlaying={step === 0 ? isPlaying : undefined}
       onTogglePlay={step === 0 ? () => setIsPlaying((p) => !p) : undefined}

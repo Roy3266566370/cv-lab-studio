@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { MetricChart } from '../../components/charts/MetricChart';
@@ -16,7 +17,8 @@ import {
 } from '../../core/algorithms/opticalFlow';
 import { loadImageAsImageData, loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
 import { imageDataToThumbDataUrl } from '../../core/thumbUtils';
-import type { PipelineStep } from '../../core/types';
+import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
+import { I3D_FLOWCHART, LK_FLOWCHART } from './flowcharts';
 
 interface FlowPairMeta {
   id: string;
@@ -166,8 +168,10 @@ function rgbaToCanvas(rgba: Uint8ClampedArray, width: number, height: number): H
   return canvas;
 }
 
-export const OpticalFlowI3dLab: React.FC = () => {
-  const [mode, setMode] = useState<LabMode>('flow');
+export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const focusedMode = focusMode === 'flow' || focusMode === 'i3d' ? focusMode : undefined;
+  const [selectedMode, setMode] = useState<LabMode>(initialView === 'i3d' ? 'i3d' : 'flow');
+  const mode = focusedMode ?? selectedMode;
   const [step, setStep] = useState(0);
   const [flowAsset, setFlowAsset] = useState<FlowAsset | null>(null);
   const [i3dAsset, setI3dAsset] = useState<I3dAsset | null>(null);
@@ -513,12 +517,44 @@ export const OpticalFlowI3dLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
-      title="光流场与 3D 动作识别：Optical Flow + I3D"
-      subtitle="前端纯 TS 实时 Lucas-Kanade 稀疏光流结构张量白盒求解 + HSV 方向色轮，并对照上机 7 真实 Farnebäck 稠密光流与 I3D 三视频预测"
+      title={
+        focusedMode === 'flow'
+          ? 'Lucas–Kanade 稀疏光流与稠密光流场'
+          : focusedMode === 'i3d'
+            ? 'I3D 膨胀 3D 卷积视频动作识别'
+            : '光流场与 3D 动作识别：Optical Flow + I3D'
+      }
+      subtitle={
+        focusedMode === 'flow'
+          ? '实时求解 Lucas–Kanade 稀疏光流，对照 HSV 方向色轮与上机 7 的 Farnebäck 稠密光流。'
+          : focusedMode === 'i3d'
+            ? '观察 2D 卷积核如何扩展到时间维，浏览视频采样窗口与预导出的 Top-5 预测。'
+            : '前端纯 TS 实时 Lucas-Kanade 稀疏光流结构张量白盒求解 + HSV 方向色轮，并对照上机 7 真实 Farnebäck 稠密光流与 I3D 三视频预测'
+      }
       engine="L1+L3"
       steps={mode === 'flow' ? FLOW_STEPS : I3D_STEPS}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={mode === 'flow' ? LK_FLOWCHART : I3D_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={
+            mode === 'flow'
+              ? {
+                  acc: `win=${2 * winRadius + 1}`,
+                  eig: `τ=${minEigThresh}`,
+                  solve: flow ? `${flow.stats.validCount} 有效` : undefined,
+                }
+              : {
+                  samp: video?.label,
+                  inf: `T=${sliceCount}`,
+                  top5: video?.top5[0]?.label,
+                }
+          }
+        />
+      }
       speed={speed}
       onSpeedChange={setSpeed}
       enableMacroTour
@@ -529,7 +565,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
         setProbe(null);
         setPairIdx(0);
       }}
-      toolbarExtra={
+      toolbarExtra={!focusedMode && (
         <div className="flex items-center gap-1 rounded-full border p-0.5" style={{ background: 'var(--bg-surface-alt)', borderColor: 'var(--border-subtle)' }}>
           {(
             [
@@ -540,6 +576,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
             <button
               key={m}
               type="button"
+              aria-pressed={mode === m}
               onClick={() => handleModeChange(m)}
               className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all"
               style={
@@ -552,7 +589,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
             </button>
           ))}
         </div>
-      }
+      )}
       stageSlot={
         mode === 'flow' ? (
           <CanvasViewport
@@ -813,7 +850,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
                     setMinEigThresh(60);
                   },
                 },
-                {
+                ...(focusedMode ? [] : [{
                   id: 'i3d-ood',
                   label: 'I3D 域外 OOD 误判剖析',
                   badge: 'pose.mp4',
@@ -824,7 +861,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
                     setVideoId('pose');
                     setStep(2);
                   },
-                },
+                }]),
               ]}
             />
           </>
@@ -895,7 +932,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
                   label: 'I3D 域外 OOD 误判剖析',
                   badge: 'pose.mp4',
                   observation:
-                    '已切到 I3D 模式并选中 pose.mp4：Top-1 被误判为 playing bagpipes（40.6%），Top-5 合计不足 90%，属词表外输入',
+                    '已选中 pose.mp4：Top-1 被误判为 playing bagpipes（40.6%），Top-5 合计不足 90%，属词表外输入',
                   onApply: () => {
                     setMode('i3d');
                     setVideoId('pose');
@@ -915,7 +952,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
                     setActiveSlice(2);
                   },
                 },
-                {
+                ...(focusedMode ? [] : [{
                   id: 'back-to-lk',
                   label: '回到 LK 稀疏光流',
                   badge: 'r=4',
@@ -927,7 +964,7 @@ export const OpticalFlowI3dLab: React.FC = () => {
                     setGridStep(10);
                     setMinEigThresh(60);
                   },
-                },
+                }]),
               ]}
             />
           </>

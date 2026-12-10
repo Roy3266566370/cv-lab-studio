@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { YOLO1_FLOWCHART } from './flowcharts';
 import { AuditFilterPanel, type AuditFilterItem } from '../../components/workbench/AuditFilterPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -559,6 +561,18 @@ export const YoloV1Lab: React.FC = () => {
       steps={STEPS}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={YOLO1_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={{
+            t: asset ? `${asset.S}×${asset.S}×${asset.B * 5 + asset.C}` : undefined,
+            conf: sample ? `${nmsResult.kept.length + nmsResult.suppressed.length}框` : undefined,
+            out: sample ? `${nmsResult.kept.length}框` : undefined,
+          }}
+        />
+      }
       enableMacroTour
       isPlaying={isPlaying}
       onTogglePlay={() => setIsPlaying((p) => !p)}

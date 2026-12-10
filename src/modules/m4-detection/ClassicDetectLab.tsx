@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { HOG_DESCRIPTOR_FLOWCHART, HOG_FLOWCHART, VJ_FLOWCHART } from './flowcharts';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
@@ -18,7 +20,7 @@ import {
   loadImageAsImageData,
   loadJsonAsset,
 } from '../../core/assetLoader';
-import type { PipelineStep } from '../../core/types';
+import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
 
 interface ClassicDetectAsset {
   solvay: {
@@ -109,6 +111,17 @@ const HOG_STEPS: PipelineStep[] = [
     formulaTitle: '空间投票热力图阈值连通域提取',
     formulaLatex: 'Heatmap(x,y) = Σ_i 𝟙[(x,y) ∈ Win_i] ,   ValidMask = (Heatmap ≥ T_heat)',
   },
+];
+
+const HOG_DESCRIPTOR_STEPS: PipelineStep[] = [
+  {
+    ...HOG_STEPS[0],
+    title: '图像灰度化',
+    summary: '将当前彩色样本帧转换为单通道亮度场，保留边缘明暗变化供后续梯度差分计算',
+    formulaTitle: 'RGB 加权亮度转换',
+  },
+  HOG_STEPS[1],
+  HOG_STEPS[2],
 ];
 
 const HAAR_TEMPLATES = [
@@ -218,9 +231,19 @@ const HogRoseChart: React.FC<{ bins: number[]; total: number; size?: number }> =
   );
 };
 
-export const ClassicDetectLab: React.FC = () => {
-  const [mode, setMode] = useState<'vj' | 'hog'>('vj');
-  const [step, setStep] = useState(0);
+export const ClassicDetectLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const isHogDescriptorFocus = focusMode === 'hog-descriptor';
+  const isHogVehicleFocus = focusMode === 'hog-vehicle';
+  const isVjFocus = focusMode === 'vj';
+  const lockedMode = isHogDescriptorFocus || isHogVehicleFocus ? 'hog' : isVjFocus ? 'vj' : null;
+  const initialHogStep = HOG_STEPS.findIndex(({ id }) => id === initialView);
+  const initialVjStep = VJ_STEPS.findIndex(({ id }) => id === initialView);
+  const [mode, setMode] = useState<'vj' | 'hog'>(lockedMode ?? (initialHogStep >= 0 ? 'hog' : 'vj'));
+  const [step, setStep] = useState(() => {
+    if (isHogDescriptorFocus) return Math.min(HOG_DESCRIPTOR_STEPS.length - 1, Math.max(0, initialHogStep));
+    if (isVjFocus) return Math.max(0, initialVjStep);
+    return Math.max(0, initialHogStep);
+  });
   const [asset, setAsset] = useState<ClassicDetectAsset | null>(null);
 
   const [solvayImg, setSolvayImg] = useState<ImageData>(() =>
@@ -792,19 +815,66 @@ export const ClassicDetectLab: React.FC = () => {
     handleStepChange(0);
   };
 
-  const activeSteps = mode === 'vj' ? VJ_STEPS : HOG_STEPS;
-  const activeStepObj = activeSteps[step];
-  const canPlay = mode === 'hog' || step === 3;
+  const activeSteps = isHogDescriptorFocus
+    ? HOG_DESCRIPTOR_STEPS
+    : mode === 'vj'
+      ? VJ_STEPS
+      : HOG_STEPS;
+  const activeStepObj = activeSteps[step] ?? activeSteps[0];
+  const canPlay = isHogDescriptorFocus ? false : mode === 'hog' || step === 3;
   const canInspect = step === 1 || step === 2;
+
+  const workbenchTitle = isHogDescriptorFocus
+    ? 'HOG 梯度方向直方图描述子'
+    : isVjFocus
+      ? 'Viola–Jones 积分图与级联人脸检测'
+      : isHogVehicleFocus
+        ? 'HOG + 线性 SVM 车辆滑窗检测'
+        : '传统检测双秀：Viola-Jones 积分图级联 & HOG+SVM 车辆热力图';
+  const workbenchSubtitle = isHogDescriptorFocus
+    ? '单通道灰度化、中心差分梯度、8×8 Cell 9-bin 方向玫瑰图与 16×16 Block L2 归一化描述子白盒解剖'
+    : isVjFocus
+      ? '基于 1927 索尔维会议合影，交互演算二维积分图 O(1) 四角点求和、Haar 矩形特征与 2→10→25 级联早停漏斗'
+      : isHogVehicleFocus
+        ? '比较公路帧中的多尺度滑窗命中与重叠投票，观察热力图阈值如何影响车辆检出。'
+        : '理解深度学习之前的两大实时检测里程碑：积分图常数时间特征求值与多尺度滑窗投票去重';
+  const flowchartSpec = isHogDescriptorFocus
+    ? HOG_DESCRIPTOR_FLOWCHART
+    : mode === 'vj'
+      ? VJ_FLOWCHART
+      : HOG_FLOWCHART;
+  const flowchartLiveMetrics = isHogDescriptorFocus
+    ? {
+        cell: hogDemo ? `Σ=${hogDemo.current.total.toFixed(0)}` : '9-bin',
+        block: '36维',
+        norm: hogDemo ? `‖v‖₂=${hogDemo.normalizedL2.toFixed(2)}` : undefined,
+      }
+    : mode === 'vj'
+      ? {
+          ii: `Σ=${integralBreakdown.sum.toExponential(1)}`,
+          s3: asset ? `${asset.solvay.faces.length}框` : undefined,
+        }
+      : {
+          win: frameMeta ? `${frameMeta.hitWindows.length}窗` : undefined,
+          th: `T=${heatThresh}`,
+        };
 
   return (
     <AlgorithmWorkbench
-      title="传统检测双秀：Viola-Jones 积分图级联 & HOG+SVM 车辆热力图"
-      subtitle="理解深度学习之前的两大实时检测里程碑：积分图常数时间特征求值与多尺度滑窗投票去重"
+      title={workbenchTitle}
+      subtitle={workbenchSubtitle}
       engine="L1+L3"
       steps={activeSteps}
       currentStep={step}
       onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={flowchartSpec}
+          currentStep={step}
+          onStepChange={handleStepChange}
+          liveMetrics={flowchartLiveMetrics}
+        />
+      }
       isPlaying={canPlay ? isPlaying : undefined}
       onTogglePlay={canPlay ? () => setIsPlaying((p) => !p) : undefined}
       speed={speed}
@@ -818,12 +888,14 @@ export const ClassicDetectLab: React.FC = () => {
       }}
       enableMacroTour
       toolbarExtra={
+        lockedMode ? undefined : (
         <div
           className="flex rounded-full border p-0.5 text-xs font-semibold"
           style={{ background: 'var(--bg-surface-alt)', borderColor: 'var(--border-subtle)' }}
         >
           <button
             type="button"
+            aria-pressed={mode === 'vj'}
             onClick={() => switchMode('vj')}
             className="cursor-pointer rounded-full px-3 py-1 transition-all"
             style={
@@ -836,6 +908,7 @@ export const ClassicDetectLab: React.FC = () => {
           </button>
           <button
             type="button"
+            aria-pressed={mode === 'hog'}
             onClick={() => switchMode('hog')}
             className="cursor-pointer rounded-full px-3 py-1 transition-all"
             style={
@@ -847,6 +920,7 @@ export const ClassicDetectLab: React.FC = () => {
             HOG+SVM 车辆热力图
           </button>
         </div>
+        )
       }
       stageSlot={
         <CanvasViewport
@@ -1140,8 +1214,43 @@ export const ClassicDetectLab: React.FC = () => {
             </div>
           )}
 
-          {/* 一键实验预设：HOG 热力图阈值三档 / VJ 级联观察 */}
-          {mode === 'hog' ? (
+          {/* 一键实验预设：HOG 描述子取样 / HOG 热力图阈值三档 / VJ 级联观察 */}
+          {isHogDescriptorFocus ? (
+            <ScenarioPresetBar
+              presets={[
+                {
+                  id: 'hog-edge-cell',
+                  label: '车辆强轮廓 Cell',
+                  badge: '主方向',
+                  observation: '已定位到高对比度车身轮廓处：观察 9-bin 玫瑰图出现清晰的主方向尖峰',
+                  onApply: () => {
+                    handleStepChange(1);
+                    setCellOrigin({ cx: 344, cy: 192 });
+                  },
+                },
+                {
+                  id: 'hog-flat-block',
+                  label: '平坦路面 Block',
+                  badge: '低梯度',
+                  observation: '已定位到低纹理路面区域：原始 ‖v‖₂ 很小，观察 Block 归一化对幅值尺度的统一作用',
+                  onApply: () => {
+                    handleStepChange(2);
+                    setCellOrigin({ cx: 224, cy: 256 });
+                  },
+                },
+                {
+                  id: 'hog-l2-norm',
+                  label: '36D L2 归一化对照',
+                  badge: '光照鲁棒',
+                  observation: '已切至第 3 步：对照 4 个 Cell 拼接成的 36 维原始幅值与 L2 单位化描述子',
+                  onApply: () => {
+                    handleStepChange(2);
+                    setCellOrigin({ cx: 344, cy: 192 });
+                  },
+                },
+              ]}
+            />
+          ) : mode === 'hog' ? (
             <ScenarioPresetBar
               presets={[
                 {
@@ -1272,57 +1381,101 @@ export const ClassicDetectLab: React.FC = () => {
       insightSlot={
         <div className="spectral-panel space-y-2.5 p-3.5 text-xs leading-relaxed">
           <div className="font-bold" style={{ color: 'var(--text-primary)' }}>
-            传统检测观察要点
+            {isHogDescriptorFocus
+              ? 'HOG 描述子观察要点'
+              : isVjFocus
+                ? 'Viola–Jones 观察要点'
+                : isHogVehicleFocus
+                  ? 'HOG + 线性 SVM 观察要点'
+                  : '传统检测观察要点'}
           </div>
-          <div style={{ color: 'var(--text-secondary)' }}>
-            Viola-Jones 用积分图在 O(1) 时间求任意矩形和，配合 Haar 特征 + AdaBoost 级联：绝大多数背景窗在
-            前几级就被秒拒，只对少数候选做精细核验。
-          </div>
-          <div style={{ color: 'var(--text-secondary)' }}>
-            HOG+SVM 在多尺度滑窗上计算梯度方向直方图，命中窗口投票到热力图，用重叠命中阈值去误检：
-            阈值过低残留孤立误检，过高导致远车漏检。
-          </div>
+          {isHogDescriptorFocus ? (
+            <>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                HOG 用 0°–180° 无符号方向捕获局部边缘朝向，在 8×8 Cell 内按梯度幅值加权投票到 9 个方向桶，对微小位置平移天然鲁棒。
+              </div>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                将相邻 2×2 共 4 个 Cell 拼成 36 维 Block 再做 L2 归一化，可以有效消除整体亮度与对比度缩放对特征幅值的影响。
+              </div>
+            </>
+          ) : isVjFocus ? (
+            <>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                Viola–Jones 先预计算二维积分图，使任意尺度 Haar 矩形特征都能在 O(1) 常数时间（仅 4 次查表）完成求值。
+              </div>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                配合 AdaBoost 级联分类器（2→10→25）：绝大多数纯背景滑窗在第 1 级就会立即早停淘汰，只把算力留给少数疑似人脸区域。
+              </div>
+            </>
+          ) : (
+            <>
+              {!isHogVehicleFocus && (
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  Viola-Jones 用积分图在 O(1) 时间求任意矩形和，配合 Haar 特征 + AdaBoost 级联：绝大多数背景窗在
+                  前几级就被秒拒，只对少数候选做精细核验。
+                </div>
+              )}
+              <div style={{ color: 'var(--text-secondary)' }}>
+                HOG+SVM 在多尺度滑窗上计算梯度方向直方图，命中窗口投票到热力图，用重叠命中阈值去误检：
+                阈值过低残留孤立误检，过高导致远车漏检。
+              </div>
+            </>
+          )}
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
             style={{ background: 'var(--bg-surface-alt)', color: 'var(--text-muted)' }}
           >
-            {mode === 'vj'
-              ? `Haar 响应 ${haarBreakdown.response.toLocaleString()} · 级联 ${cascadeTrace.alive ? '存活' : '早停'}`
-              : `热力图阈值 ${heatThresh} · 帧 #${frameIdx + 1}`}
+            {isHogDescriptorFocus
+              ? `Block @(${hogDemo?.cx ?? 0},${hogDemo?.cy ?? 0}) · ‖v‖₂: ${hogDemo?.rawL2.toFixed(1) ?? '—'} → ${hogDemo?.normalizedL2.toFixed(3) ?? '—'}`
+              : mode === 'vj'
+                ? `Haar 响应 ${haarBreakdown.response.toLocaleString()} · 级联 ${cascadeTrace.alive ? '存活' : '早停'}`
+                : `热力图阈值 ${heatThresh} · 帧 #${frameIdx + 1}`}
           </div>
         </div>
       }
       stageFooterSlot={
         <ProcessFlowStrip
-          title={mode === 'vj' ? 'Viola-Jones 端到端流程' : 'HOG + 线性 SVM 端到端流程'}
+          title={
+            isHogDescriptorFocus
+              ? 'HOG 局部描述子提取流程'
+              : mode === 'vj'
+                ? 'Viola-Jones 端到端流程'
+                : 'HOG + 线性 SVM 端到端流程'
+          }
           compact
           currentStep={step}
           onStepSelect={handleStepChange}
           nodes={
-            mode === 'vj'
+            isHogDescriptorFocus
               ? [
-                  { id: 'gray', title: '灰度化', inputLabel: 'RGB 合影', outputLabel: '单通道 I' },
-                  { id: 'ii', title: '积分图 II', inputLabel: 'I(x,y)', outputLabel: 'O(1) 矩形和' },
-                  { id: 'haar', title: 'Haar 特征', inputLabel: 'II 四角点', outputLabel: `白−黑=${haarBreakdown.response.toLocaleString()}` },
-                  {
-                    id: 'cascade',
-                    title: 'AdaBoost 级联',
-                    inputLabel: '2→10→25',
-                    outputLabel: cascadeTrace.alive ? '样例窗存活' : '早停淘汰',
-                  },
+                  { id: 'gray', title: '图像灰度化', inputLabel: `帧 #${frameIdx + 1}`, outputLabel: '单通道亮度' },
+                  { id: 'cell', title: '8×8 Cell', inputLabel: '中心差分梯度', outputLabel: '9-bin 玫瑰图' },
+                  { id: 'block', title: 'Block L2', inputLabel: '2×2Cell→36D', outputLabel: `‖v‖₂=${hogDemo?.rawL2.toFixed(0) ?? '—'}→${hogDemo?.normalizedL2.toFixed(3) ?? '—'}` },
                 ]
-              : [
-                  { id: 'gray', title: '灰度化', inputLabel: `帧 #${frameIdx + 1}`, outputLabel: '单通道灰度' },
-                  { id: 'cell', title: '8×8 Cell', inputLabel: '16×16 Block', outputLabel: '9-bin 方向' },
-                  { id: 'block', title: 'Block L2', inputLabel: '2×2Cell→36', outputLabel: `‖v‖₂=${hogDemo?.rawL2.toFixed(0) ?? '—'}→${hogDemo?.normalizedL2.toFixed(3) ?? '—'}` },
-                  { id: 'svm', title: 'SVM 滑窗', inputLabel: '描述子', outputLabel: `${frameMeta?.hitWindows.length ?? 0} 命中` },
-                  {
-                    id: 'heat',
-                    title: '投票热力图',
-                    inputLabel: `Heatmap≥${heatThresh}`,
-                    outputLabel: heatThresh === 2 ? '双车保留' : heatThresh === 1 ? '误检残留' : '远车漏检',
-                  },
-                ]
+              : mode === 'vj'
+                ? [
+                    { id: 'gray', title: '灰度化', inputLabel: 'RGB 合影', outputLabel: '单通道 I' },
+                    { id: 'ii', title: '积分图 II', inputLabel: 'I(x,y)', outputLabel: 'O(1) 矩形和' },
+                    { id: 'haar', title: 'Haar 特征', inputLabel: 'II 四角点', outputLabel: `白−黑=${haarBreakdown.response.toLocaleString()}` },
+                    {
+                      id: 'cascade',
+                      title: 'AdaBoost 级联',
+                      inputLabel: '2→10→25',
+                      outputLabel: cascadeTrace.alive ? '样例窗存活' : '早停淘汰',
+                    },
+                  ]
+                : [
+                    { id: 'gray', title: '灰度化', inputLabel: `帧 #${frameIdx + 1}`, outputLabel: '单通道灰度' },
+                    { id: 'cell', title: '8×8 Cell', inputLabel: '16×16 Block', outputLabel: '9-bin 方向' },
+                    { id: 'block', title: 'Block L2', inputLabel: '2×2Cell→36', outputLabel: `‖v‖₂=${hogDemo?.rawL2.toFixed(0) ?? '—'}→${hogDemo?.normalizedL2.toFixed(3) ?? '—'}` },
+                    { id: 'svm', title: 'SVM 滑窗', inputLabel: '描述子', outputLabel: `${frameMeta?.hitWindows.length ?? 0} 命中` },
+                    {
+                      id: 'heat',
+                      title: '投票热力图',
+                      inputLabel: `Heatmap≥${heatThresh}`,
+                      outputLabel: heatThresh === 2 ? '双车保留' : heatThresh === 1 ? '误检残留' : '远车漏检',
+                    },
+                  ]
           }
         />
       }

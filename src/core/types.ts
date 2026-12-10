@@ -49,6 +49,12 @@ export interface NormalizedDetection {
   polygon?: [number, number][];
 }
 
+export interface AlgorithmLabProps {
+  initialView?: string;
+  /** 专注模式：在章节视图下裁剪复用组件，只展示当前算法专属标题、流程图与步骤 */
+  focusMode?: string;
+}
+
 export interface AlgorithmLabSpec {
   id: string;
   title: string;
@@ -56,7 +62,7 @@ export interface AlgorithmLabSpec {
   engine: EngineTier;
   defaultDarkSlot?: boolean;
   tags: string[];
-  component: ComponentType;
+  component: ComponentType<AlgorithmLabProps>;
 }
 
 export interface ModuleSpec {
@@ -70,6 +76,28 @@ export interface ModuleSpec {
   tags: string[];
   isExtension?: boolean;
   labs: AlgorithmLabSpec[];
+}
+
+export interface ChapterLabEntry extends Pick<AlgorithmLabSpec, 'title' | 'subtitle' | 'engine' | 'tags' | 'component'> {
+  entryId: string;
+  labId: string;
+  tabTitle?: string;
+  initialView?: string;
+  focusMode?: string;
+}
+
+export interface ChapterSpec {
+  id: string;
+  code: string;
+  chapterLabel: string;
+  title: string;
+  shortTitle: string;
+  accent: string;
+  description: string;
+  engineSummary: string;
+  tags: string[];
+  featured?: boolean;
+  entries: ChapterLabEntry[];
 }
 
 export interface AssetManifest {

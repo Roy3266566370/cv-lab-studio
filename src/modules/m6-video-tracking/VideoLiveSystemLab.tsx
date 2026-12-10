@@ -12,10 +12,13 @@ import {
   Video,
 } from 'lucide-react';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { LIVE_ACTION_FLOWCHART, LIVE_MOT_FLOWCHART } from './flowcharts';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
 import { FormulaCodeCard } from '../../components/workbench/FormulaCodeCard';
 import { MatrixHeatmap } from '../../components/charts/MatrixHeatmap';
 import { resolveAssetUrl } from '../../core/assetLoader';
+import type { AlgorithmLabProps } from '../../core/types';
 import {
   ACTION_CLASSES,
   ACTION_LABEL_CN,
@@ -146,11 +149,13 @@ const CAMERA_PERMISSION_TIMEOUT_MS = 12000;
 // ---------------------------------------------------------------------
 // 组件
 // ---------------------------------------------------------------------
-export const VideoLiveSystemLab: React.FC = () => {
+export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
   // ===== 模式与输入源 =====
-  const [mode, setMode] = useState<LabMode>('action');
+  const focusedMode = focusMode === 'mot' || focusMode === 'action' ? focusMode : undefined;
+  const [selectedMode, setMode] = useState<LabMode>(initialView === 'mot' ? 'mot' : 'action');
+  const mode = focusedMode ?? selectedMode;
   const [source, setSource] = useState<SourceKind>('sample');
-  const [sampleId, setSampleId] = useState<string>('pose');
+  const [sampleId, setSampleId] = useState<string>(mode === 'mot' ? 'mot' : 'pose');
   const [uploadKind, setUploadKind] = useState<UploadKind>('video');
   const [uploadUrl, setUploadUrl] = useState<string>('');
   const [uploadName, setUploadName] = useState<string>('');
@@ -1266,6 +1271,11 @@ export const VideoLiveSystemLab: React.FC = () => {
     [motResult],
   );
 
+  const handleStageSelect = (index: number) => {
+    setInspectStage(index as InspectStage);
+    if (mode === 'mot' && index === 3) setActiveTab('live');
+  };
+
   // -------------------------------------------------------------------
   // 渲染
   // -------------------------------------------------------------------
@@ -1275,7 +1285,11 @@ export const VideoLiveSystemLab: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
-            实时实战 · 摄像头动作识别与多目标跟踪
+            {focusedMode === 'mot'
+              ? '摄像头实时多目标跟踪（EfficientDet + DeepSORT）'
+              : focusedMode === 'action'
+                ? '摄像头实时骨骼动作识别（MediaPipe + 卡尔曼）'
+                : '实时实战 · 摄像头动作识别与多目标跟踪'}
           </h2>
           <span
             className="mono shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
@@ -1283,7 +1297,13 @@ export const VideoLiveSystemLab: React.FC = () => {
               background: 'var(--accent-secondary-soft)',
               color: 'var(--accent-secondary)',
             }}
-            title="L2 浏览器离线真推理 · MediaPipe WASM/WebGL + 自研卡尔曼与 DeepSORT 关联引擎"
+            title={
+              focusedMode === 'mot'
+                ? 'L2 浏览器离线真推理 · EfficientDet + 自研 DeepSORT 关联引擎'
+                : focusedMode === 'action'
+                  ? 'L2 浏览器离线真推理 · MediaPipe WASM/WebGL + 自研卡尔曼滤波'
+                  : 'L2 浏览器离线真推理 · MediaPipe WASM/WebGL + 自研卡尔曼与 DeepSORT 关联引擎'
+            }
           >
             L2 · 浏览器离线真推理
           </span>
@@ -1331,36 +1351,39 @@ export const VideoLiveSystemLab: React.FC = () => {
 
       {/* ===== 双核心模式切换 + 输入源切换栏 ===== */}
       <div className="flex flex-wrap items-center gap-2">
-        <div
-          className="flex rounded-full border p-0.5"
-          style={{ borderColor: 'var(--border-subtle)' }}
-        >
-          {(
-            [
-              ['action', '模式 1 · 实时姿态与动作识别'],
-              ['mot', '模式 2 · 实时目标检测与 DeepSORT 跟踪'],
-            ] as const
-          ).map(([m, label]) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => {
-                if (m !== mode) {
-                  setMode(m);
-                  setInspectStage(4);
+        {!focusedMode && (
+          <div
+            className="flex rounded-full border p-0.5"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            {(
+              [
+                ['action', '模式 1 · 实时姿态与动作识别'],
+                ['mot', '模式 2 · 实时目标检测与 DeepSORT 跟踪'],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={mode === m}
+                onClick={() => {
+                  if (m !== mode) {
+                    setMode(m);
+                    setInspectStage(4);
+                  }
+                }}
+                className="cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold"
+                style={
+                  mode === m
+                    ? { background: 'var(--accent-primary)', color: '#fff' }
+                    : { color: 'var(--text-secondary)' }
                 }
-              }}
-              className="cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold"
-              style={
-                mode === m
-                  ? { background: 'var(--accent-primary)', color: '#fff' }
-                  : { color: 'var(--text-secondary)' }
-              }
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div
           className="flex rounded-full border p-0.5"
@@ -1396,6 +1419,26 @@ export const VideoLiveSystemLab: React.FC = () => {
           ))}
         </div>
       </div>
+
+      <AlgorithmFlowchartPanel
+        spec={mode === 'action' ? LIVE_ACTION_FLOWCHART : LIVE_MOT_FLOWCHART}
+        currentStep={inspectStage}
+        onStepChange={handleStageSelect}
+        stepLabelPrefix="阶段"
+        liveMetrics={
+          mode === 'action'
+            ? {
+                cam: running ? `${fps.toFixed(1)} FPS` : undefined,
+                vis: `τ=${minVisibility.toFixed(2)}`,
+                out: actionResult?.labelCn,
+              }
+            : {
+                cam: running ? `${fps.toFixed(1)} FPS` : undefined,
+                det: `conf≥${scoreThreshold.toFixed(2)}`,
+                conf: motResult ? `${motResult.stats.confirmedCount + motResult.stats.lostCount} 条轨迹` : undefined,
+              }
+        }
+      />
 
       {/* ===== 主解剖台玻璃容器 ===== */}
       <section className="spectral-card vf-corners overflow-x-clip">
@@ -1577,10 +1620,7 @@ export const VideoLiveSystemLab: React.FC = () => {
                     : '实时 DeepSORT 流水线 · 每帧推理完成即刷新'
                 }
                 currentStep={inspectStage}
-                onStepSelect={(index) => {
-                  setInspectStage(index as InspectStage);
-                  if (mode === 'mot' && index === 3) setActiveTab('live');
-                }}
+                onStepSelect={handleStageSelect}
                 nodes={
                   mode === 'action'
                     ? [
@@ -2334,46 +2374,54 @@ export const VideoLiveSystemLab: React.FC = () => {
 
               {activeTab === 'guide' && (
                 <div className="spectral-panel space-y-2.5 p-3 text-xs leading-relaxed">
-                  <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
-                    现场演示推荐动作（模式 1）
-                  </div>
-                  <ul className="list-disc space-y-1 pl-4" style={{ color: 'var(--text-secondary)' }}>
-                    <li>
-                      <b>举双手</b>：双腕明显高于鼻尖并高出同侧肩部，保持 4 帧后放下即自动 +1 计数。
-                    </li>
-                    <li>
-                      <b>挥手打招呼</b>：仅单侧手腕高举并左右摆动，横向位移需超过 0.22×躯干尺度且速度多次反向。
-                    </li>
-                    <li>
-                      <b>双臂平举 (T-Pose)</b>：双肘伸直 ≥145°、双腕与肩同高、展开超过 2.2×肩宽。
-                    </li>
-                    <li>
-                      <b>拉弓射箭</b>：一侧拉弦臂高位屈肘（≤115°）、另一侧持弓臂伸直前推（≥120°），形成不对称拉弓构型（可直接切换内置 archery.mp4 验证）。
-                    </li>
-                    <li>
-                      <b>深蹲</b>：髋-膝-踝均完整入镜且平均膝角低于 128°，起立后自动 +1 计数。
-                    </li>
-                    <li>
-                      建议勾选「叠加显示原始抖动红点」并切换「开启高强度去抖对比」，直观对比卡尔曼平滑效果。
-                    </li>
-                  </ul>
+                  {focusedMode !== 'mot' && (
+                    <>
+                      <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
+                        现场演示推荐动作{!focusedMode && '（模式 1）'}
+                      </div>
+                      <ul className="list-disc space-y-1 pl-4" style={{ color: 'var(--text-secondary)' }}>
+                        <li>
+                          <b>举双手</b>：双腕明显高于鼻尖并高出同侧肩部，保持 4 帧后放下即自动 +1 计数。
+                        </li>
+                        <li>
+                          <b>挥手打招呼</b>：仅单侧手腕高举并左右摆动，横向位移需超过 0.22×躯干尺度且速度多次反向。
+                        </li>
+                        <li>
+                          <b>双臂平举 (T-Pose)</b>：双肘伸直 ≥145°、双腕与肩同高、展开超过 2.2×肩宽。
+                        </li>
+                        <li>
+                          <b>拉弓射箭</b>：一侧拉弦臂高位屈肘（≤115°）、另一侧持弓臂伸直前推（≥120°），形成不对称拉弓构型（可直接切换内置 archery.mp4 验证）。
+                        </li>
+                        <li>
+                          <b>深蹲</b>：髋-膝-踝均完整入镜且平均膝角低于 128°，起立后自动 +1 计数。
+                        </li>
+                        <li>
+                          建议勾选「叠加显示原始抖动红点」并切换「开启高强度去抖对比」，直观对比卡尔曼平滑效果。
+                        </li>
+                      </ul>
+                    </>
+                  )}
 
-                  <div
-                    className="border-t pt-2 font-bold"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
-                  >
-                    目标跟踪演示技巧（模式 2）
-                  </div>
-                  <ul className="list-disc space-y-1 pl-4" style={{ color: 'var(--text-secondary)' }}>
-                    <li>拿手机或水杯<b>慢速移动</b>，观察 Track ID 保持稳定与彩色尾迹。</li>
-                    <li>
-                      用手<b>短暂遮挡约 1 秒</b>，目标会转为红色虚线保活框并按速度外推，重现后保持原 ID。
-                    </li>
-                    <li>
-                      点击「严格门控看断链」把 τ_gate 压低到 0.18，观察代价矩阵大量变红、轨迹频繁断链。
-                    </li>
-                    <li>点击画布上的目标框或右侧列表项，可聚焦高亮单个 Track ID。</li>
-                  </ul>
+                  {focusedMode !== 'action' && (
+                    <>
+                      <div
+                        className={focusedMode ? 'font-bold' : 'border-t pt-2 font-bold'}
+                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                      >
+                        目标跟踪演示技巧{!focusedMode && '（模式 2）'}
+                      </div>
+                      <ul className="list-disc space-y-1 pl-4" style={{ color: 'var(--text-secondary)' }}>
+                        <li>拿手机或水杯<b>慢速移动</b>，观察 Track ID 保持稳定与彩色尾迹。</li>
+                        <li>
+                          用手<b>短暂遮挡约 1 秒</b>，目标会转为红色虚线保活框并按速度外推，重现后保持原 ID。
+                        </li>
+                        <li>
+                          点击「严格门控看断链」把 τ_gate 压低到 0.18，观察代价矩阵大量变红、轨迹频繁断链。
+                        </li>
+                        <li>点击画布上的目标框或右侧列表项，可聚焦高亮单个 Track ID。</li>
+                      </ul>
+                    </>
+                  )}
 
                   <div
                     className="rounded-lg px-2 py-1.5 text-[11px]"

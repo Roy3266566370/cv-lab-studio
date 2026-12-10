@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import type { ModuleSpec } from './types';
+import type { ChapterLabEntry, ChapterSpec, ModuleSpec } from './types';
 
 const AffinePixelLab = lazy(() => import('../modules/m1-basics-features/AffinePixelLab'));
 const ConvolutionMicroscopeLab = lazy(() => import('../modules/m1-basics-features/ConvolutionMicroscopeLab'));
@@ -31,7 +31,7 @@ export const MODULE_REGISTRY: ModuleSpec[] = [
   {
     id: 'm1-basics-features',
     code: 'M01',
-    chapter: 'CH1–2',
+    chapter: 'CH2',
     title: '图像基础与特征拼接',
     shortTitle: '特征拼接',
     description: '像素通道与 2×3 仿射沙盒、空间滤波卷积滑窗显微镜、SIFT 关键点与 RANSAC 全景拼接五步解剖。',
@@ -166,7 +166,7 @@ export const MODULE_REGISTRY: ModuleSpec[] = [
       },
       {
         id: 'yolo-nms',
-        title: '单阶段检测解剖：YOLOv1 / v3',
+        title: '单阶段检测解剖：YOLOv3',
         subtitle: '特征网格划分、悬停网格概率探查与基于真实交通检测框的前端实时 NMS 过滤',
         engine: 'L1+L3',
         defaultDarkSlot: true,
@@ -226,9 +226,9 @@ export const MODULE_REGISTRY: ModuleSpec[] = [
   {
     id: 'm6-video-tracking',
     code: 'M06',
-    chapter: 'CH7',
-    title: '视频姿态与目标跟踪',
-    shortTitle: '姿态跟踪',
+    chapter: 'CH7 · 动作识别专题',
+    title: '视频理解与目标跟踪',
+    shortTitle: '视频理解与跟踪',
     description:
       'AlphaPose 17 点 vs OpenPose 25 点同图对比、前端纯 TS Lucas-Kanade 光流与 I3D 动作识别、卡尔曼滤波沙盒与真实关节点去抖、YOLOv5 + DeepSORT 多目标跟踪。',
     engineSummary: 'L1 + L2 + L3',
@@ -289,4 +289,189 @@ export const MODULE_REGISTRY: ModuleSpec[] = [
 
 export function getModuleById(id: string): ModuleSpec | undefined {
   return MODULE_REGISTRY.find((m) => m.id === id);
+}
+
+const legacyLabs = new Map(MODULE_REGISTRY.flatMap(({ labs }) => labs.map((lab) => [lab.id, lab])));
+
+function entry(
+  entryId: string,
+  labId: string,
+  title: string,
+  details?: Partial<Pick<ChapterLabEntry, 'tabTitle' | 'initialView' | 'focusMode' | 'subtitle' | 'tags'>>,
+): ChapterLabEntry {
+  const lab = legacyLabs.get(labId);
+  if (!lab) throw new Error(`实验未注册：${labId}`);
+  const { component, engine, subtitle, tags } = lab;
+  return { entryId, labId, title, component, engine, subtitle, tags, ...details };
+}
+
+export const CHAPTER_REGISTRY: ChapterSpec[] = [
+  {
+    id: 'ch2-basics', code: 'CH2', chapterLabel: '第 2 章', title: '基础知识与特征拼接', shortTitle: '基础特征',
+    accent: '#06B6D4', engineSummary: 'L1 + L3',
+    description: '从像素通道、仿射与卷积入手，观察 SIFT 和 HOG 如何描述局部特征，再估计单应矩阵完成全景拼接。',
+    tags: ['像素张量', '空间卷积', '局部特征', '图像拼接'],
+    entries: [
+      entry('rgb-gamma', 'affine-pixel', '灰度与 RGB 通道映射', {
+        tabTitle: '通道与伽马', focusMode: 'rgb-gamma', initialView: 'channel-gamma',
+        subtitle: '用像素探针查看 RGB 与灰度分量，拖动 γ 观察亮度映射。', tags: ['RGB', '灰度', 'Gamma'],
+      }),
+      entry('affine-2x3', 'affine-pixel', '2×3 仿射变换沙盒', {
+        tabTitle: '仿射变换', focusMode: 'affine-2x3', initialView: 'affine-2x3',
+        subtitle: '拖动矩阵参数查看平移、旋转和错切如何改变采样坐标。', tags: ['齐次坐标', '逆向采样'],
+      }),
+      entry('conv-microscope', 'conv-microscope', '空间滤波与卷积显微镜', { tabTitle: '空间卷积' }),
+      entry('sift-dog', 'sift-stitch', 'SIFT 尺度空间与局部特征', {
+        tabTitle: 'SIFT 特征', focusMode: 'sift-features', initialView: 'dog-scale',
+        subtitle: '切换高斯与 DoG 尺度层，观察局部极值和关键点方向。', tags: ['尺度空间', 'DoG', '方向直方图'],
+      }),
+      entry('hog-descriptor', 'classic-detect', 'HOG 梯度方向直方图描述子', {
+        tabTitle: 'HOG 描述子', initialView: 'hog-cell', focusMode: 'hog-descriptor',
+        subtitle: '放大 8×8 Cell 观察梯度方向投票，再查看相邻 Cell 的块归一化。', tags: ['Cell', '方向分箱', 'Block L2'],
+      }),
+      entry('sift-stitch', 'sift-stitch', '全景图像拼接（SIFT + RANSAC）', { tabTitle: '全景拼接', focusMode: 'sift-stitch' }),
+    ],
+  },
+  {
+    id: 'ch3-classification', code: 'CH3', chapterLabel: '第 3 章', title: '图像分类与特征表达', shortTitle: '图像分类',
+    accent: '#6366F1', engineSummary: 'L1 + L2 + L3',
+    description: '从视觉词典和 SVM 到 LeNet-5 与 ResNet-18，对比手工特征与深度特征的分类过程。',
+    tags: ['BoVW', 'LeNet-5', 'ResNet-18'],
+    entries: [
+      entry('bovw-svm', 'bovw', 'BoVW 视觉词袋 + SVM'),
+      entry('lenet-studio', 'lenet-studio', 'LeNet-5 手写实时推理台'),
+      entry('resnet-cifar', 'cifar-board', 'CIFAR-100 ResNet-18 看板'),
+    ],
+  },
+  {
+    id: 'ch4-segmentation', code: 'CH4', chapterLabel: '第 4 章', title: '图像语义分割', shortTitle: '语义分割',
+    accent: '#A855F7', engineSummary: 'L1 + L3',
+    description: '比较密度聚类、超像素和边缘提取，再观察 FCN 如何恢复像素级语义掩码。',
+    tags: ['Mean Shift', 'SLIC', 'Canny', 'FCN'],
+    entries: [
+      entry('mean-shift', 'mean-shift', 'Mean Shift 核密度漂移'),
+      entry('slic-superpixel', 'canny-slic', 'SLIC 超像素贴合迭代', {
+        focusMode: 'slic', initialView: 'slic',
+        subtitle: '调节紧致度和超像素数量，逐轮观察局部分配与质心更新。', tags: ['5D 距离', '迭代聚类', '超像素'],
+      }),
+      entry('canny-edge', 'canny-slic', 'Canny 5 步边缘解剖', {
+        focusMode: 'canny', initialView: 'canny',
+        subtitle: '观察平滑、梯度与非极大值抑制，调节双阈值追踪弱边缘。', tags: ['Sobel', 'NMS', '滞后连接'],
+      }),
+      entry('deconv-fcn', 'deconv-fcn', '转置卷积与 FCN 跳跃连接'),
+    ],
+  },
+  {
+    id: 'ch5-detection', code: 'CH5', chapterLabel: '第 5 章', title: '目标检测演进', shortTitle: '目标检测',
+    accent: '#F59E0B', engineSummary: 'L1 + L3',
+    description: '从积分图级联与滑窗检测到 YOLO 和 R-CNN，沿着候选框生成、筛选、精修观察检测结果。',
+    tags: ['Viola–Jones', 'HOG + SVM', 'YOLO', 'R-CNN'],
+    entries: [
+      entry('viola-jones', 'classic-detect', 'Viola–Jones 积分图与级联', {
+        tabTitle: 'Viola–Jones', initialView: 'vj', focusMode: 'vj',
+        subtitle: '拖拽求和窗口查看积分图四角计算，再跟踪级联如何淘汰背景候选。', tags: ['Haar', '积分图', '级联'],
+      }),
+      entry('hog-vehicle', 'classic-detect', 'HOG + SVM 车辆滑窗检测', {
+        tabTitle: 'HOG + SVM', focusMode: 'hog-vehicle', initialView: 'hog-windows',
+        subtitle: '查看多尺度滑窗的车辆命中框，并调节热力图阈值观察响应合并。', tags: ['HOG', '线性 SVM', '多尺度滑窗'],
+      }),
+      entry('yolov1-decode', 'yolov1-decode', 'YOLOv1 网格解码解剖台（选做）', { tabTitle: 'YOLOv1（选做）' }),
+      entry('yolov3-nms', 'yolo-nms', 'YOLOv3 特征网格与实时 NMS', { tabTitle: 'YOLOv3' }),
+      entry('faster-rcnn', 'rcnn-family', 'Faster R-CNN 两阶段检测', {
+        tabTitle: 'Faster R-CNN', focusMode: 'faster', initialView: 'faster',
+        subtitle: '查看 RPN 候选框、RoI 特征采样与精修后的检测框。', tags: ['FPN', 'RPN', 'RoI 精修'],
+      }),
+      entry('mask-rcnn', 'rcnn-family', 'Mask R-CNN 实例分割', {
+        tabTitle: 'Mask R-CNN', focusMode: 'mask', initialView: 'mask',
+        subtitle: '切换检测框和实例掩码，观察同一场景中各目标的像素区域。', tags: ['RoI Align', 'Mask Head', '实例掩码'],
+      }),
+    ],
+  },
+  {
+    id: 'ch6-recognition', code: 'CH6', chapterLabel: '第 6 章', title: '生物特征与人脸识别', shortTitle: '人脸识别',
+    accent: '#F43F5E', engineSummary: 'L1 + L2 + L3',
+    description: '逐步查看人脸检测、关键点对齐、特征嵌入和距离拒识，再用本地底库体验完整识别流程。',
+    tags: ['RetinaFace', '5 点对齐', 'FaceNet', '本地底库'],
+    entries: [
+      entry('retinaface-align', 'face-pipeline', 'RetinaFace 检测与 5 点对齐', {
+        focusMode: 'retinaface-align',
+        subtitle: '点击合影中的人脸，查看检测框、5 点标记与仿射对齐前后的差异。', tags: ['人脸框', '5 点定位', '仿射对齐'],
+      }),
+      entry('facenet-embed', 'face-pipeline', 'FaceNet 128D 嵌入与阈值拒识', {
+        focusMode: 'facenet-embed', initialView: 'facenet-emb',
+        subtitle: '比较人脸嵌入的距离分布，调节拒识阈值查看同人与陌生人的决策。', tags: ['128D 嵌入', '欧氏距离', '阈值拒识'],
+      }),
+      entry('face-live-system', 'face-live-system', '在线人脸识别实战（选做）'),
+    ],
+  },
+  {
+    id: 'ch7-tracking', code: 'CH7', chapterLabel: '第 7 章', title: '目标跟踪', shortTitle: '目标跟踪',
+    accent: '#10B981', engineSummary: 'L1 + L2 + L3',
+    description: '由相邻帧光流估计运动，再用卡尔曼滤波预测位置、用 DeepSORT 维持多目标身份。',
+    tags: ['Lucas–Kanade', '卡尔曼滤波', 'DeepSORT'],
+    entries: [
+      entry('lk-optical-flow', 'flow-i3d', 'Lucas–Kanade 光流场求解', {
+        focusMode: 'flow', initialView: 'flow',
+        subtitle: '调整窗口参数求解稀疏光流，查看运动箭头与 HSV 方向编码。', tags: ['稀疏光流', '结构张量', 'HSV 色轮'],
+      }),
+      entry('kalman-filter', 'kalman-joints', '卡尔曼滤波沙盒与关节去抖'),
+      entry('deepsort-mot', 'deepsort-mot', 'DeepSORT 多目标跟踪剖析'),
+      entry('live-mot', 'video-live-system', '实战 · 摄像头实时多目标跟踪', {
+        focusMode: 'mot', initialView: 'mot',
+        subtitle: '使用视频或摄像头运行 EfficientDet 检测与在线关联，查看多目标 ID 尾迹。', tags: ['EfficientDet', '轨迹 ID', '在线关联'],
+      }),
+    ],
+  },
+  {
+    id: 'ch8-action', code: 'CH8', chapterLabel: '专题', title: '人体动作识别', shortTitle: '动作识别',
+    accent: '#0EA5E9', engineSummary: 'L1 + L2 + L3', featured: true,
+    description: '对比人体姿态关键点和 I3D 视频预测，再用实时骨骼序列观察动作判定与计数。',
+    tags: ['AlphaPose / OpenPose', 'I3D', '实时骨骼'],
+    entries: [
+      entry('pose-compare', 'pose-compare', '人体姿态估计（AlphaPose vs OpenPose）'),
+      entry('i3d-action', 'flow-i3d', 'I3D 3D 卷积视频动作识别', {
+        focusMode: 'i3d', initialView: 'i3d',
+        subtitle: '浏览时空采样帧和预导出的 Top-5 预测，观察 2D 卷积核如何扩展到时间维。', tags: ['核膨胀', '时空采样', 'Top-5 回放'],
+      }),
+      entry('live-action', 'video-live-system', '实战 · 摄像头实时骨骼动作识别', {
+        focusMode: 'action', initialView: 'action',
+        subtitle: '用视频或摄像头提取 33 点骨架，查看关节平滑、动作评分与计数。', tags: ['MediaPipe', '33 点骨架', '动作计数'],
+      }),
+    ],
+  },
+];
+
+export const TOTAL_CHAPTER_ENTRIES = CHAPTER_REGISTRY.reduce((count, chapter) => count + chapter.entries.length, 0);
+
+export function getChapterById(id: string): ChapterSpec | undefined {
+  return CHAPTER_REGISTRY.find((chapter) => chapter.id === id);
+}
+
+export function chapterPath(chapterId: string, entryId?: string): string {
+  const path = `/chapter/${chapterId}`;
+  return entryId ? `${path}?entry=${encodeURIComponent(entryId)}` : path;
+}
+
+const legacyChapterIds: Readonly<Record<string, string>> = {
+  'm1-basics-features': 'ch2-basics',
+  'm2-classification': 'ch3-classification',
+  'm3-segmentation': 'ch4-segmentation',
+  'm4-detection': 'ch5-detection',
+  'm5-recognition': 'ch6-recognition',
+  'm6-video-tracking': 'ch7-tracking',
+};
+
+export function resolveLegacyModuleRoute(moduleId: string, labId?: string | null, view?: string | null): string {
+  let firstMatch: string | undefined;
+  for (const chapter of CHAPTER_REGISTRY) {
+    for (const candidate of chapter.entries) {
+      if (candidate.labId !== labId) continue;
+      const path = chapterPath(chapter.id, candidate.entryId);
+      if (candidate.initialView === (view ?? undefined)) return path;
+      firstMatch ??= path;
+    }
+  }
+
+  const chapter = getChapterById(legacyChapterIds[moduleId]);
+  return firstMatch ?? (chapter ? chapterPath(chapter.id, chapter.entries[0].entryId) : '/');
 }

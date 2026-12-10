@@ -1,7 +1,7 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, matchPath, useLocation } from 'react-router-dom';
 import { Compass } from 'lucide-react';
-import { MODULE_REGISTRY } from '../../core/registry';
+import { CHAPTER_REGISTRY, chapterPath } from '../../core/registry';
 
 export const TopNav: React.FC = () => {
   const location = useLocation();
@@ -43,7 +43,7 @@ export const TopNav: React.FC = () => {
         </Link>
 
         <nav
-          aria-label="课程模块导航"
+          aria-label="课件章节导航"
           className="flex flex-wrap items-center gap-1 rounded-full border p-1"
           style={{
             background: 'var(--bg-surface-alt)',
@@ -52,6 +52,7 @@ export const TopNav: React.FC = () => {
         >
           <Link
             to="/"
+            aria-current={location.pathname === '/' ? 'page' : undefined}
             className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold no-underline transition-all"
             style={
               location.pathname === '/'
@@ -67,25 +68,27 @@ export const TopNav: React.FC = () => {
             知识总览
           </Link>
 
-          {MODULE_REGISTRY.map((mod) => {
-            const active = location.pathname.startsWith(`/module/${mod.id}`);
+          {CHAPTER_REGISTRY.map((chapter) => {
+            const path = chapterPath(chapter.id);
+            const active = Boolean(matchPath(path, location.pathname));
             return (
               <Link
-                key={mod.id}
-                to={`/module/${mod.id}`}
-                className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold no-underline transition-all"
+                key={chapter.id}
+                to={path}
+                aria-current={active ? 'page' : undefined}
+                className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11.5px] font-semibold whitespace-nowrap no-underline transition-all"
                 style={
                   active
                     ? {
                         background: 'var(--bg-surface-solid)',
-                        color: 'var(--accent-primary)',
+                        color: `color-mix(in srgb, ${chapter.accent} 58%, #182337)`,
                         boxShadow: '0 2px 8px rgba(15, 23, 42, 0.08)',
                       }
                     : { color: 'var(--text-secondary)' }
                 }
               >
-                <span className="mono text-[10.5px] opacity-75">{mod.code}</span>
-                <span>{mod.shortTitle}</span>
+                <span className="mono text-[10.5px] opacity-75">{chapter.code}</span>{' '}
+                <span>{chapter.shortTitle}</span>
               </Link>
             );
           })}

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { CompareStage, type StageViewMode } from '../../components/workbench/CompareStage';
@@ -21,7 +22,9 @@ import {
   createSyntheticCalibrationImageData,
   loadImageAsImageData,
 } from '../../core/assetLoader';
-import type { PipelineStep, SampleImageItem } from '../../core/types';
+import type { AlgorithmLabProps, PipelineStep, SampleImageItem } from '../../core/types';
+import { AFFINE_FLOWCHART, AFFINE_TRANSFORM_FLOWCHART, RGB_GAMMA_FLOWCHART } from './flowcharts';
+import { buildRgbGammaNodeVisuals } from './rgbGammaVisuals';
 
 const SAMPLES: SampleImageItem[] = [
   { id: 'lena', label: 'Lena 标准图', url: 'data/samples/lena.png' },
@@ -185,8 +188,19 @@ function drawSampleOverlay(
   ctx.restore();
 }
 
-export const AffinePixelLab: React.FC = () => {
-  const [step, setStep] = useState(0);
+export const AffinePixelLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const isGammaFocus = focusMode === 'rgb-gamma';
+  const isAffineFocus = focusMode === 'affine-2x3';
+  const stepOffset = isAffineFocus ? 2 : 0;
+  const stepEnd = isGammaFocus ? 2 : STEPS.length;
+  const visibleSteps = STEPS.slice(stepOffset, stepEnd);
+  const [rawStep, setRawStep] = useState(() => {
+    if (isGammaFocus) return 1;
+    if (isAffineFocus) return stepOffset;
+    return Math.max(0, STEPS.findIndex(({ id }) => id === initialView));
+  });
+  const step = Math.max(stepOffset, Math.min(rawStep, stepEnd - 1));
+  const localStep = step - stepOffset;
   const [selectedSample, setSelectedSample] = useState(SAMPLES[0]);
   const [srcImg, setSrcImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(380, 280),
@@ -433,9 +447,11 @@ export const AffinePixelLab: React.FC = () => {
     }
   }, [outputImageData, step, affineTrace, darkSlot, sampleProbe, probeRgb, stageMode, useSplitCompare]);
 
-  const handleStepChange = (index: number) => {
-    setStep(index);
-    if (index !== 2) setProbePixel(null);
+  const handleStepChange = (localIndex: number) => {
+    if (localIndex < 0 || localIndex >= visibleSteps.length) return;
+    const nextStep = localIndex + stepOffset;
+    setRawStep(nextStep);
+    if (nextStep !== 2) setProbePixel(null);
   };
 
   const selectSamplePoint = (point: { x: number; y: number }) => {
@@ -476,15 +492,45 @@ export const AffinePixelLab: React.FC = () => {
   };
 
   const activeStep = STEPS[step] ?? STEPS[0];
+  const rgbGammaNodeVisuals = useMemo(
+    () => (isGammaFocus ? buildRgbGammaNodeVisuals({ channelMode, gamma }) : undefined),
+    [isGammaFocus, channelMode, gamma],
+  );
+  const flowchart = isGammaFocus ? RGB_GAMMA_FLOWCHART : isAffineFocus ? AFFINE_TRANSFORM_FLOWCHART : AFFINE_FLOWCHART;
+  const title = isGammaFocus
+    ? '灰度与 RGB 通道映射（像素探针 + 伽马 LUT）'
+    : isAffineFocus ? '2×3 仿射变换与双图加权融合沙盒' : '像素探针与仿射变换沙盒';
+  const subtitle = isGammaFocus
+    ? '用像素探针检查 RGB 和亮度分量，再调节伽马查找表观察暗部与高光。'
+    : isAffineFocus
+      ? '拖动仿射矩阵参数观察逆向重采样，切换到双图融合比较不同 Alpha 权重。'
+      : '从 RGB 传感器像素张量、幂律伽马变换到 2×3 齐次仿射矩阵与双图融合';
+  const stripTitle = isGammaFocus
+    ? '像素采样与伽马映射'
+    : isAffineFocus ? '仿射变换与 Alpha 融合' : '像素探针与仿射分镜胶片带';
 
   return (
     <AlgorithmWorkbench
-      title="像素探针与仿射变换沙盒"
-      subtitle="从 RGB 传感器像素张量、幂律伽马变换到 2×3 齐次仿射矩阵与双图融合"
+      title={title}
+      subtitle={subtitle}
       engine="L1"
-      steps={STEPS}
-      currentStep={step}
+      steps={visibleSteps}
+      currentStep={localStep}
       onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={flowchart}
+          nodeVisuals={rgbGammaNodeVisuals}
+          currentStep={localStep}
+          onStepChange={handleStepChange}
+          liveMetrics={{
+            gamma: `γ=${gamma.toFixed(2)}`,
+            lut: `γ=${gamma.toFixed(2)}`,
+            build: `θ=${angleDeg}°`,
+            blend: `α=${alpha.toFixed(2)}`,
+          }}
+        />
+      }
       isPlaying={isPlaying}
       onTogglePlay={() => setIsPlaying((p) => !p)}
       speed={speed}
@@ -957,30 +1003,38 @@ export const AffinePixelLab: React.FC = () => {
       insightSlot={
         <div className="spectral-panel space-y-2.5 p-3.5 text-xs leading-relaxed">
           <div className="font-bold" style={{ color: 'var(--text-primary)' }}>
-            像素探针与仿射观察要点
+            {isGammaFocus ? '像素采样与伽马观察要点' : isAffineFocus ? '仿射重采样与融合观察要点' : '像素探针与仿射观察要点'}
           </div>
-          <div style={{ color: 'var(--text-secondary)' }}>
-            伽马变换是幂律非线性映射：γ&lt;1 提亮暗部、γ&gt;1 压暗高光，常用于显示器校正与动态范围调整。
-          </div>
-          <div style={{ color: 'var(--text-secondary)' }}>
-            仿射变换用 2×3 齐次矩阵组合平移/旋转/缩放/错切；采用「逆向映射 + 双线性插值」避免目标图像出现采样空洞。
-          </div>
-          <div style={{ color: 'var(--text-secondary)' }}>
-            Alpha 融合是逐像素凸组合 α·A + (1-α)·B，α 在 0~1 间线性过渡两幅图。
-          </div>
+          {!isAffineFocus && (
+            <div style={{ color: 'var(--text-secondary)' }}>
+              伽马变换是幂律非线性映射：γ&lt;1 提亮暗部、γ&gt;1 压暗高光，常用于显示器校正与动态范围调整。
+            </div>
+          )}
+          {!isGammaFocus && (
+            <>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                仿射变换用 2×3 齐次矩阵组合平移/旋转/缩放/错切；采用「逆向映射 + 双线性插值」避免目标图像出现采样空洞。
+              </div>
+              <div style={{ color: 'var(--text-secondary)' }}>
+                Alpha 融合是逐像素凸组合 α·A + (1-α)·B，α 在 0~1 间线性过渡两幅图。
+              </div>
+            </>
+          )}
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
             style={{ background: 'var(--bg-surface-alt)', color: 'var(--text-muted)' }}
           >
-            通道 {channelMode.toUpperCase()} · γ={gamma.toFixed(2)} · α={alpha.toFixed(2)}
+            {!isAffineFocus && `通道 ${channelMode.toUpperCase()} · γ=${gamma.toFixed(2)}`}
+            {!isAffineFocus && !isGammaFocus && ' · '}
+            {!isGammaFocus && `α=${alpha.toFixed(2)}`}
           </div>
         </div>
       }
       stageFooterSlot={
         <ProcessFlowStrip
-          title="像素探针与仿射分镜胶片带"
+          title={stripTitle}
           compact
-          currentStep={step}
+          currentStep={localStep}
           onStepSelect={handleStepChange}
           nodes={[
             {
@@ -1011,7 +1065,7 @@ export const AffinePixelLab: React.FC = () => {
               outputLabel: `α=${alpha.toFixed(2)}`,
               thumbnailUrl: flowThumbs.blend,
             },
-          ]}
+          ].slice(stepOffset, stepEnd)}
         />
       }
     />

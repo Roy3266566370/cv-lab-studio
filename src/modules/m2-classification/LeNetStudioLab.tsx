@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eraser, PenTool } from 'lucide-react';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard } from '../../components/workbench/FormulaCodeCard';
@@ -15,6 +16,7 @@ import {
 } from '../../core/algorithms/lenetInference';
 import { loadImageAsImageData, loadJsonAsset } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
+import { LENET_FLOWCHART } from './flowcharts';
 
 interface LeNetMetaAsset {
   ablationSummary: Array<{
@@ -516,6 +518,18 @@ export const LeNetStudioLab: React.FC = () => {
       steps={STEPS}
       currentStep={step}
       onStepChange={handleMacroStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={LENET_FLOWCHART}
+          currentStep={step}
+          onStepChange={handleMacroStepChange}
+          liveMetrics={{
+            draw: '28×28',
+            sm: inference ? `Pred=${inference.predictedDigit}` : undefined,
+            out: inference ? `${(inference.confidence * 100).toFixed(1)}%` : undefined,
+          }}
+        />
+      }
       onReset={clearPad}
       enableMacroTour
       toolbarExtra={

@@ -1,4 +1,6 @@
 import React, { useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import { chapterPath } from '../../core/registry';
 import { drawSkeleton, roundRectPath, setupCanvas, startLoop } from './canvasUtils';
 import { useReveal } from './useReveal';
 
@@ -246,10 +248,11 @@ export const TheatreStage: React.FC = React.memo(() => {
 
       <div className="ha-stage-head">
         <div>
+          <span className="ha-stage-chapter mono">CH1 · 第 1 章 计算机视觉概述</span>
           <div className="ha-stage-eyebrow mono">
             VISUAL ABSTRACTION PIPELINE · LOW-LEVEL PIXELS ⟶ HIGH-LEVEL MOTION SEMANTICS
           </div>
-          <div className="ha-stage-title">从像素到语义理解 · 四层视觉抽象实时剧场</div>
+          <h2 className="ha-stage-title">计算机视觉概述 · 从像素到语义理解的四层视觉抽象</h2>
           <div className="ha-stage-desc">
             四个实时过程式画布，横向铺开计算机视觉的四层核心抽象：卷积滤波 → 特征匹配 → 语义检测 → 时序骨骼。
           </div>
@@ -296,7 +299,19 @@ export const TheatreStage: React.FC = React.memo(() => {
             候选 / 锚框
           </span>
         </div>
-        <span>全部画面由浏览器端实时过程式绘制，无任何外部素材</span>
+        <div className="ha-stage-links">
+          <Link to={chapterPath('ch2-basics')}>从 CH2 开始实操 →</Link>
+          <button
+            type="button"
+            onClick={() => {
+              const atlas = document.getElementById('atlas');
+              atlas?.focus({ preventScroll: true });
+              atlas?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+            }}
+          >
+            查看知识脉络星图 ↓
+          </button>
+        </div>
       </div>
     </section>
   );

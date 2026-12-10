@@ -1,11 +1,18 @@
 import React, { Suspense, lazy } from 'react';
-import { HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
 import { TopNav } from './components/layout/TopNav';
 import { PrismBackdrop } from './components/layout/PrismBackdrop';
+import { resolveLegacyModuleRoute } from './core/registry';
 
 const HomeAtlas = lazy(() => import('./pages/HomeAtlas'));
-const ModulePage = lazy(() => import('./pages/ModulePage'));
+const ChapterPage = lazy(() => import('./pages/ChapterPage'));
+
+function LegacyModuleRedirect() {
+  const { moduleId } = useParams<{ moduleId: string }>();
+  const [params] = useSearchParams();
+  return <Navigate to={resolveLegacyModuleRoute(moduleId ?? '', params.get('lab'), params.get('view'))} replace />;
+}
 
 const AppShell: React.FC = () => {
   const location = useLocation();
@@ -27,7 +34,8 @@ const AppShell: React.FC = () => {
         >
           <Routes>
             <Route path="/" element={<HomeAtlas />} />
-            <Route path="/module/:moduleId" element={<ModulePage />} />
+            <Route path="/chapter/:chapterId" element={<ChapterPage />} />
+            <Route path="/module/:moduleId" element={<LegacyModuleRedirect />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AuditFilterPanel, type AuditFilterItem } from '../../components/workbench/AuditFilterPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -16,6 +17,7 @@ import {
 } from '../../core/algorithms/motAssociation';
 import { loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
+import { DEEPSORT_FLOWCHART } from './flowcharts';
 
 interface TrackSummary {
   trackId: number;
@@ -464,6 +466,10 @@ export const DeepSortMotLab: React.FC = () => {
   );
 
   const activeStep = STEPS[step];
+  const handleStepChange = (index: number) => {
+    setStep(index);
+    setSelectedCell(null);
+  };
 
   return (
     <AlgorithmWorkbench
@@ -472,10 +478,15 @@ export const DeepSortMotLab: React.FC = () => {
       engine="L3+L1"
       steps={STEPS}
       currentStep={step}
-      onStepChange={(idx) => {
-        setStep(idx);
-        setSelectedCell(null);
-      }}
+      onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={DEEPSORT_FLOWCHART}
+          currentStep={step}
+          onStepChange={handleStepChange}
+          liveMetrics={{ cost: `λ=${iouWeight.toFixed(2)}`, gate: `τ=${gateThreshold.toFixed(2)}` }}
+        />
+      }
       speed={speed}
       onSpeedChange={setSpeed}
       enableMacroTour

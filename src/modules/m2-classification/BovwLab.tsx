@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -9,6 +10,7 @@ import { MetricChart } from '../../components/charts/MetricChart';
 import { runKMeans2DTrace, type Point2D } from '../../core/algorithms/clustering';
 import { loadJsonAsset } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
+import { BOVW_FLOWCHART } from './flowcharts';
 
 interface BovwComparisonRow {
   name: string;
@@ -434,6 +436,8 @@ export const BovwLab: React.FC = () => {
   }, [bovwAsset]);
 
   const activeMatrix = bovwAsset?.confusions?.[activeConfKey] ?? [];
+  const activeComparisonName = activeConfKey === 'fusion100' ? 'SIFT50+KAZE50' : activeConfKey.toUpperCase();
+  const activeComparison = bovwAsset?.comparison.find((row) => row.name === activeComparisonName);
   const activeStep = STEPS[step];
   const finalKm = kmeansHistory[kmeansHistory.length - 1];
 
@@ -482,6 +486,11 @@ export const BovwLab: React.FC = () => {
     };
   }
 
+  const handleStepChange = (index: number) => {
+    setStep(index);
+    if (index === 2) setBinProgress(12);
+  };
+
   return (
     <AlgorithmWorkbench
       title="BoVW 视觉词袋分类流水线"
@@ -489,10 +498,19 @@ export const BovwLab: React.FC = () => {
       engine="L1+L3"
       steps={STEPS}
       currentStep={step}
-      onStepChange={(idx) => {
-        setStep(idx);
-        if (idx === 2) setBinProgress(12);
-      }}
+      onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={BOVW_FLOWCHART}
+          currentStep={step}
+          onStepChange={handleStepChange}
+          liveMetrics={{
+            km: `K=${vocabK}`,
+            hist: 'L1 归一化',
+            svm: activeComparison ? `${(Number(activeComparison.accuracy) * 100).toFixed(2)}%` : undefined,
+          }}
+        />
+      }
       isPlaying={step === 1 || step === 2 ? isPlaying : undefined}
       onTogglePlay={step === 1 || step === 2 ? () => setIsPlaying((p) => !p) : undefined}
       speed={speed}

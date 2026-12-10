@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { MEANSHIFT_FLOWCHART } from './flowcharts';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
@@ -475,6 +477,14 @@ export const MeanShiftLab: React.FC = () => {
       steps={STEPS}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={MEANSHIFT_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={{ nb: `h=${bandwidth}`, merge: `${ms2d.centers.length}簇`, out: segImg ? `${workerStats.clusters}色簇` : undefined }}
+        />
+      }
       isPlaying={step === 2 ? isPlaying : undefined}
       onTogglePlay={step === 2 ? () => setIsPlaying((p) => !p) : undefined}
       speed={speed}

@@ -1,10 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Cpu, Layers, Palette, Sparkles } from 'lucide-react';
-import { MODULE_REGISTRY } from '../core/registry';
+import { CHAPTER_REGISTRY, TOTAL_CHAPTER_ENTRIES } from '../core/registry';
 import { HeroConstellationCanvas } from '../components/layout/PrismBackdrop';
+import { ChapterCard } from './home/ChapterCard';
 import { KnowledgeAtlas } from './home/KnowledgeAtlas';
-import { ModuleCard } from './home/ModuleCard';
 import { TheatreStage } from './home/TheatreStage';
 import { useReveal } from './home/useReveal';
 
@@ -17,12 +16,6 @@ const SEMANTIC_SWATCHES = [
   { label: '锚框 / 候选', hex: '#D97706', note: 'Anchor · 候选框' },
   { label: '掩码 / 关键点', hex: '#7C3AED', note: '分割掩码 · 关键点' },
 ];
-
-/** 全站真实可交互实验数量（排除扩展预留槽） */
-const TOTAL_LAB_COUNT = MODULE_REGISTRY.filter((m) => !m.isExtension).reduce(
-  (sum, m) => sum + m.labs.length,
-  0,
-);
 
 /** 数字滚动计数 */
 const CountUp: React.FC<{ value: number }> = ({ value }) => {
@@ -48,25 +41,9 @@ const CountUp: React.FC<{ value: number }> = ({ value }) => {
 };
 
 export const HomeAtlas: React.FC = () => {
-  const navigate = useNavigate();
   const [legendOpen, setLegendOpen] = useState(false);
   const spotlightRef = useRef<HTMLDivElement | null>(null);
-  const secHeadRef = useReveal<HTMLDivElement>();
   const legendRef = useReveal<HTMLElement>();
-
-  const openModule = useCallback(
-    (moduleId: string) => {
-      navigate(`/module/${moduleId}`);
-    },
-    [navigate],
-  );
-
-  const openLab = useCallback(
-    (moduleId: string, labId: string) => {
-      navigate(`/module/${moduleId}?lab=${labId}`);
-    },
-    [navigate],
-  );
 
   // 全局光标聚光：rAF 节流写入 CSS 变量
   useEffect(() => {
@@ -115,8 +92,7 @@ export const HomeAtlas: React.FC = () => {
             </h1>
 
             <p className="ha-hero-desc">
-              把课程第 1–7 章的核心算法拆成可单步执行的交互实验：每一步都能看到中间结果，调整参数即时重算。
-              传统算子在浏览器中实时计算，深度模型逐层推理，并接入<b>7 次上机实验的真实数据</b>。
+              按课程第 1–8 章脉络拆解核心视觉算法。逐步查看中间结果，调整参数即时重算，体验传统算子实时演算、深度模型浏览器离线推理与 7 次上机真实实验数据。
             </p>
 
             <div className="ha-traits">
@@ -141,65 +117,52 @@ export const HomeAtlas: React.FC = () => {
             <div className="ha-hero-stats">
               <div className="ha-stat">
                 <div className="ha-stat-val mono">
-                  <CountUp value={TOTAL_LAB_COUNT} />
+                  <CountUp value={TOTAL_CHAPTER_ENTRIES} />
                 </div>
-                <div className="ha-stat-label">交互式实验</div>
+                <div className="ha-stat-label">算法解剖入口</div>
               </div>
               <div className="ha-stat">
                 <div className="ha-stat-val mono">
-                  <CountUp value={MODULE_REGISTRY.length} />
+                  <CountUp value={CHAPTER_REGISTRY.length + 1} />
                 </div>
-                <div className="ha-stat-label">课程模块</div>
-              </div>
-              <div className="ha-stat">
-                <div className="ha-stat-val mono">
-                  <CountUp value={7} />
-                </div>
-                <div className="ha-stat-label">覆盖章节</div>
+                <div className="ha-stat-label">课程章节与专题</div>
               </div>
               <div className="ha-stat">
                 <div className="ha-stat-val mono">
                   <CountUp value={7} />
                 </div>
-                <div className="ha-stat-label">次上机实验</div>
+                <div className="ha-stat-label">次上机真实实验</div>
               </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 从像素到语义理解：四层视觉抽象实时剧场 */}
       <TheatreStage />
-
-      {/* 知识脉络总览标题 */}
-      <div className="ha-sec-head ha-reveal" ref={secHeadRef}>
-        <div>
-          <div className="ha-sec-title">
-            <span className="ha-icon">
-              <Layers className="h-5 w-5" />
-            </span>
-            <span>计算机视觉课程知识脉络与实验图谱</span>
-            <span className="ha-sec-chip mono">6 CORE MODULES ATLAS</span>
+      <section aria-labelledby="course-chapters">
+        <header className="ha-sec-head">
+          <div>
+            <div className="ha-sec-title">
+              <span className="ha-icon"><Layers className="h-5 w-5" aria-hidden="true" /></span>
+              <h2 id="course-chapters">课程核心章节图谱</h2>
+              <span className="ha-sec-chip mono" aria-hidden="true">CH2–CH8 CHAPTER ATLAS</span>
+            </div>
+            <p className="ha-sec-sub">选择算法直接查看对应实验。悬停或聚焦实验入口可预览交互内容。</p>
           </div>
-          <p className="ha-sec-sub">
-            覆盖课程第 1–7 章核心理论与全部 7 次上机真实实验资产，点击任一模块卡片或具体实验直接进入交互式解剖台。
-          </p>
+          <div className="ha-sec-aside mono"><Cpu className="h-3.5 w-3.5" aria-hidden="true" />纯前端离线计算</div>
+        </header>
+        <div className="ha-atlas-grid">
+          {CHAPTER_REGISTRY.filter((chapter) => !chapter.featured).map((chapter) => (
+            <ChapterCard key={chapter.id} chapter={chapter} />
+          ))}
         </div>
-
-        <div className="ha-sec-aside mono">
-          <Cpu className="h-3.5 w-3.5 text-indigo-500" /> 纯前端离线计算
+        <div className="ha-featured-wrap">
+          {CHAPTER_REGISTRY.filter((chapter) => chapter.featured).map((chapter) => (
+            <ChapterCard key={chapter.id} chapter={chapter} />
+          ))}
         </div>
-      </div>
-
-      {/* 知识脉络星图 */}
-      <KnowledgeAtlas />
-
-      {/* 6 模块卡片网格 */}
-      <section className="ha-atlas-grid">
-        {MODULE_REGISTRY.map((mod) => (
-          <ModuleCard key={mod.id} mod={mod} onOpenModule={openModule} onOpenLab={openLab} />
-        ))}
       </section>
+      <KnowledgeAtlas />
 
       {/* 全站统一 CV 语义色图例：默认折叠为一行，点击展开 */}
       <section className="spectral-card ha-legend-card ha-reveal" ref={legendRef}>

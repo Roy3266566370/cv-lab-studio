@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { CompareStage, type StageViewMode } from '../../components/workbench/CompareStage';
@@ -22,6 +23,7 @@ import {
   loadImageAsImageData,
 } from '../../core/assetLoader';
 import type { PipelineStep, SampleImageItem } from '../../core/types';
+import { CONV_FLOWCHART } from './flowcharts';
 
 const SAMPLES: SampleImageItem[] = [
   { id: 'lena', label: 'Lena 标准图', url: 'data/samples/lena.png' },
@@ -384,6 +386,18 @@ export const ConvolutionMicroscopeLab: React.FC = () => {
       steps={STEPS}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={CONV_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={{
+            k: preset.id,
+            slide: `${inspection.cx},${inspection.cy}`,
+            mag: `G=${Math.round(gradFields.magnitude[focusIndex] ?? 0)}`,
+          }}
+        />
+      }
       isPlaying={isPlaying}
       onTogglePlay={() => setIsPlaying((p) => !p)}
       speed={speed}

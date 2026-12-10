@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { MetricChart } from '../../components/charts/MetricChart';
@@ -15,6 +16,7 @@ import {
 } from '../../core/algorithms/kalman';
 import { loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
+import { KALMAN_FLOWCHART } from './flowcharts';
 
 interface KalmanAsset {
   note: string;
@@ -462,6 +464,11 @@ export const KalmanTrackingLab: React.FC = () => {
   );
 
   const activeStep = STEPS[step];
+  const handleStepChange = (index: number) => {
+    setStep(index);
+    setPlaying(false);
+    setFrameIdx(index === 3 ? 100 : 30);
+  };
 
   return (
     <AlgorithmWorkbench
@@ -470,11 +477,15 @@ export const KalmanTrackingLab: React.FC = () => {
       engine="L1+L3"
       steps={STEPS}
       currentStep={step}
-      onStepChange={(idx) => {
-        setStep(idx);
-        setPlaying(false);
-        setFrameIdx(idx === 3 ? 100 : 30);
-      }}
+      onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={KALMAN_FLOWCHART}
+          currentStep={step}
+          onStepChange={handleStepChange}
+          liveMetrics={{ pred: `Q=${Q.toPrecision(3)}`, gain: `R=${R.toPrecision(3)}` }}
+        />
+      }
       speed={speed}
       onSpeedChange={setSpeed}
       enableMacroTour

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AuditFilterPanel, type AuditFilterItem } from '../../components/workbench/AuditFilterPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -21,7 +22,9 @@ import {
   loadJsonAsset,
   resolveAssetUrl,
 } from '../../core/assetLoader';
-import type { PipelineStep } from '../../core/types';
+import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
+import { SIFT_FEATURES_FLOWCHART } from './flowcharts';
+import { SIFT_STITCH_FLOWCHART } from './siftStitchFlowchart';
 
 interface StitchTraceAsset {
   img1: { url: string; width: number; height: number };
@@ -214,8 +217,14 @@ function computeSeamStat(img: ImageData): { peak: number; peakCol: number; meanL
   return { peak, peakCol, meanLum: sum / Math.max(1, gray.length) };
 }
 
-export const SiftStitchLab: React.FC = () => {
-  const [step, setStep] = useState(3);
+export const SiftStitchLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const isFeaturesFocus = focusMode === 'sift-features';
+  const visibleSteps = isFeaturesFocus ? STEPS.slice(0, 2) : STEPS;
+  const [rawStep, setRawStep] = useState(isFeaturesFocus || initialView === 'dog-scale' ? 0 : 3);
+  const step = Math.min(rawStep, visibleSteps.length - 1);
+  const handleStepChange = (localIndex: number) => {
+    if (localIndex >= 0 && localIndex < visibleSteps.length) setRawStep(localIndex);
+  };
   const [trace, setTrace] = useState<StitchTraceAsset | null>(null);
   const [img1Data, setImg1Data] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(280, 360),
@@ -736,20 +745,57 @@ export const SiftStitchLab: React.FC = () => {
     };
   }
 
+  const flowchartLiveMetrics = useMemo(
+    () => ({
+      dog: `σ=${dogSigma.toFixed(1)}`,
+      ori: kpStats ? `${kpStats.n1 + kpStats.n2}点` : undefined,
+      ratio: `τ=${ratioThresh.toFixed(2)}`,
+      drop: trace ? `淘汰${trace.matches.length - ratioFilteredMatches.length}` : undefined,
+      vote: `${ransacResult.bestInlierIds.length}内点`,
+      iter: `${ransacResult.history.length}轮`,
+      blend: featherStats ? `峰值${featherStats.feather.peak.toFixed(1)}` : undefined,
+    }),
+    [
+      dogSigma,
+      kpStats,
+      ratioThresh,
+      trace,
+      ratioFilteredMatches.length,
+      ransacResult.bestInlierIds.length,
+      ransacResult.history.length,
+      featherStats,
+    ],
+  );
+
   return (
     <AlgorithmWorkbench
-      title="SIFT 特征匹配与 RANSAC 全景拼接流水线"
-      subtitle="基于课程真实拼接双视图 (in1 / in2)，逐步解剖尺度空间、Lowe Ratio 过滤、RANSAC 4 点采样与距离变换羽化融合"
+      title={isFeaturesFocus ? 'SIFT 尺度空间与 128 维局部特征' : 'SIFT 特征匹配与 RANSAC 全景拼接流水线'}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={isFeaturesFocus ? SIFT_FEATURES_FLOWCHART : SIFT_STITCH_FLOWCHART}
+          currentStep={step}
+          onStepChange={handleStepChange}
+          liveMetrics={flowchartLiveMetrics}
+        />
+      }
+      subtitle={isFeaturesFocus
+        ? '用课程样图观察 DoG 尺度空间，再检查关键点的特征尺度与主方向。'
+        : '基于课程真实拼接双视图 (in1 / in2)，逐步解剖尺度空间、Lowe Ratio 过滤、RANSAC 4 点采样与距离变换羽化融合'}
       engine="L1+L3"
-      steps={STEPS}
+      steps={visibleSteps}
       currentStep={step}
-      onStepChange={setStep}
+      onStepChange={handleStepChange}
       isPlaying={isPlaying}
       onTogglePlay={() => setIsPlaying((p) => !p)}
       speed={speed}
       onSpeedChange={setSpeed}
       onReset={() => {
         setIsPlaying(false);
+        if (isFeaturesFocus) {
+          setDogSigma(1.2);
+          setMinKpScale(3.0);
+          return;
+        }
         setRatioThresh(0.75);
         setReprojThresh(4.5);
         setRansacIterIdx(Math.max(0, ransacResult.history.length - 1));
@@ -762,16 +808,24 @@ export const SiftStitchLab: React.FC = () => {
           onDarkSlotChange={setDarkSlot}
           enableAutoCanvasProbe={step !== 4}
           captionLeft={
-            step === 3
-              ? '橙色粗线=当前轮随机抽取的 4 对样本点 · 绿线=符合单应矩阵的内点 · 红线=被剔除的误匹配外点'
-              : step === 4
-                ? '左右拖动中央卷帘手柄，观察重叠区域「直接覆盖硬接缝」与「距离变换加权平滑过渡」的差异'
-                : '真实实验图像 SIFT 关键点与描述子匹配解剖视图'
+            isFeaturesFocus
+              ? step === 0
+                ? '比较相邻高斯尺度的差分响应'
+                : '圆半径表示特征尺度，圆内刻度表示主方向'
+              : step === 3
+                ? '橙色粗线=当前轮随机抽取的 4 对样本点 · 绿线=符合单应矩阵的内点 · 红线=被剔除的误匹配外点'
+                : step === 4
+                  ? '左右拖动中央卷帘手柄，观察重叠区域「直接覆盖硬接缝」与「距离变换加权平滑过渡」的差异'
+                  : '真实实验图像 SIFT 关键点与描述子匹配解剖视图'
           }
           captionRight={
-            step === 3 && currentRansacRecord
-              ? `ITER ${currentRansacRecord.iter}/${ransacResult.history.length} · INLIERS ${currentRansacRecord.inlierCount}`
-              : `MATCHES ${ratioFilteredMatches.length}`
+            isFeaturesFocus
+              ? step === 0
+                ? `σ=${dogSigma.toFixed(1)} · kσ=${(dogSigma * 1.6).toFixed(2)}`
+                : `关键点 ${kpStats ? kpStats.n1 + kpStats.n2 : '—'} · size ≥ ${minKpScale.toFixed(1)} px`
+              : step === 3 && currentRansacRecord
+                ? `ITER ${currentRansacRecord.iter}/${ransacResult.history.length} · INLIERS ${currentRansacRecord.inlierCount}`
+                : `MATCHES ${ratioFilteredMatches.length}`
           }
         >
           {step === 4 && trace ? (
@@ -898,9 +952,42 @@ export const SiftStitchLab: React.FC = () => {
 
           </div>
 
-          {/* 一键实验预设：同步切到 Ratio 过滤步骤，参数变化立即可见 */}
           <ScenarioPresetBar
-            presets={[
+            presets={isFeaturesFocus ? [
+              {
+                id: 'fine-scale',
+                label: '细尺度 σ=0.8',
+                badge: 'DoG',
+                observation: '比较低尺度下的相邻高斯层，观察细纹理附近的响应。',
+                onApply: () => {
+                  handleStepChange(0);
+                  setIsPlaying(false);
+                  setDogSigma(0.8);
+                },
+              },
+              {
+                id: 'coarse-scale',
+                label: '粗尺度 σ=2.4',
+                badge: 'DoG',
+                observation: '提高高斯尺度，观察细纹理响应减弱，以及较宽轮廓的响应变化。',
+                onApply: () => {
+                  handleStepChange(0);
+                  setIsPlaying(false);
+                  setDogSigma(2.4);
+                },
+              },
+              {
+                id: 'large-keypoints',
+                label: '大尺度关键点 ≥ 8 px',
+                badge: '主方向',
+                observation: '仅保留特征尺度至少为 8 像素的关键点，观察点数和主方向分布的变化。',
+                onApply: () => {
+                  handleStepChange(1);
+                  setIsPlaying(false);
+                  setMinKpScale(8);
+                },
+              },
+            ] : [
               {
                 id: 'strict',
                 label: '严格筛选 τ=0.55',
@@ -908,7 +995,7 @@ export const SiftStitchLab: React.FC = () => {
                 observation:
                   '已将 Lowe Ratio 收紧到 0.55：观察到保留匹配显著减少，误匹配几乎消失，但拼接可用点也变少',
                 onApply: () => {
-                  setStep(2);
+                  handleStepChange(2);
                   setRatioThresh(0.55);
                 },
               },
@@ -919,7 +1006,7 @@ export const SiftStitchLab: React.FC = () => {
                 observation:
                   '已恢复教科书经典阈值 0.75：保留匹配数与内点率处于平衡，适合大多数场景',
                 onApply: () => {
-                  setStep(2);
+                  handleStepChange(2);
                   setRatioThresh(0.75);
                 },
               },
@@ -930,7 +1017,7 @@ export const SiftStitchLab: React.FC = () => {
                 observation:
                   '已将阈值放宽到 0.90：观察到歧义匹配大量涌入，RANSAC 需更多迭代才能剔除外点',
                 onApply: () => {
-                  setStep(2);
+                  handleStepChange(2);
                   setRatioThresh(0.9);
                 },
               },
@@ -1223,28 +1310,29 @@ export const SiftStitchLab: React.FC = () => {
       insightSlot={
         <div className="spectral-panel space-y-2.5 p-3.5 text-xs leading-relaxed">
           <div className="font-bold" style={{ color: 'var(--text-primary)' }}>
-            本步解决什么问题
+            {isFeaturesFocus ? 'SIFT 局部特征观察要点' : '本步解决什么问题'}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
-            DoG 在尺度空间寻找稳定的极值关键点；Best-Bin-First 最近邻 + Lowe Ratio
-            剔除语义歧义匹配；RANSAC 以少数一致内点投票估计单应矩阵，把误匹配当噪声淘汰；
-            最后用距离变换权重羽化融合，消除拼接曝光硬接缝。
+            {isFeaturesFocus
+              ? 'DoG 在相邻尺度寻找局部极值。观察关键点的圆半径与主方向，理解描述子如何将邻域对齐到该方向，再用 4×4 个子区的梯度直方图构成 128 维向量。'
+              : 'DoG 在尺度空间寻找稳定的极值关键点；Best-Bin-First 最近邻 + Lowe Ratio 剔除语义歧义匹配；RANSAC 以少数一致内点投票估计单应矩阵，把误匹配当噪声淘汰；最后用距离变换权重羽化融合，消除拼接曝光硬接缝。'}
           </div>
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
             style={{ background: 'var(--bg-surface-alt)', color: 'var(--text-muted)' }}
           >
-            当前保留 {ratioFilteredMatches.length} 对 · 最优内点 {ransacResult.bestInlierIds.length} · 容差 ε=
-            {reprojThresh.toFixed(1)}px
+            {isFeaturesFocus
+              ? `σ=${dogSigma.toFixed(1)} · 特征尺度 ≥ ${minKpScale.toFixed(1)} px`
+              : `当前保留 ${ratioFilteredMatches.length} 对 · 最优内点 ${ransacResult.bestInlierIds.length} · 容差 ε=${reprojThresh.toFixed(1)}px`}
           </div>
         </div>
       }
       stageFooterSlot={
         <ProcessFlowStrip
-          title="SIFT 拼接分镜胶片带（真实实验截图）"
+          title={isFeaturesFocus ? 'SIFT 局部特征分镜胶片带' : 'SIFT 拼接分镜胶片带（真实实验截图）'}
           compact
           currentStep={step}
-          onStepSelect={(i) => setStep(i)}
+          onStepSelect={handleStepChange}
           nodes={[
             {
               id: 'dog',
@@ -1281,7 +1369,7 @@ export const SiftStitchLab: React.FC = () => {
               outputLabel: '全景图',
               thumbnailUrl: flowThumbs.pano,
             },
-          ]}
+          ].slice(0, visibleSteps.length)}
         />
       }
     />

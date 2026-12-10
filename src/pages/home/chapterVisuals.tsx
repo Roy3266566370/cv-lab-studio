@@ -1,29 +1,18 @@
 import React from 'react';
+import type { ChapterSpec } from '../../core/types';
 
-/** 模块展示外观：主题色 + 微缩示意图角标 + 指标角标（纯展示层，不侵入 registry） */
-export interface ModuleVisual {
-  accent: string;
-  caption: string;
-  metric: string;
-}
-
-export const MODULE_VISUALS: Record<string, ModuleVisual> = {
-  'm1-basics-features': { accent: '#06B6D4', caption: '3×3 KERNEL', metric: 'Σ K·I' },
-  'm2-classification': { accent: '#6366F1', caption: 'SOFTMAX', metric: 'p = 0.93' },
-  'm3-segmentation': { accent: '#A855F7', caption: 'PIXEL MASK', metric: 'mIoU 0.91' },
-  'm4-detection': { accent: '#F59E0B', caption: 'IoU · NMS', metric: 'IoU 0.86' },
-  'm5-recognition': { accent: '#F43F5E', caption: '128D EMBED', metric: 'd = 0.42' },
-  'm6-video-tracking': { accent: '#10B981', caption: 'KALMAN · TRACK', metric: 'x̂⁻ → x̂⁺' },
+const CHAPTER_VISUALS: Record<string, { caption: string; metric: string }> = {
+  'ch2-basics': { caption: '3×3 KERNEL', metric: 'Σ K·I' },
+  'ch3-classification': { caption: 'SOFTMAX', metric: 'p = 0.93' },
+  'ch4-segmentation': { caption: 'PIXEL MASK', metric: 'mIoU 0.91' },
+  'ch5-detection': { caption: 'IoU · NMS', metric: 'IoU 0.86' },
+  'ch6-recognition': { caption: '128D EMBED', metric: 'd = 0.42' },
+  'ch7-tracking': { caption: 'KALMAN · MOT', metric: 'x̂⁻ → x̂⁺' },
+  'ch8-action': { caption: 'POSE · I3D', metric: '33 KPTS · 60FPS' },
 };
 
-const FALLBACK_VISUAL: ModuleVisual = {
-  accent: '#6366F1',
-  caption: 'PREVIEW',
-  metric: '—',
-};
-
-export function getModuleVisual(moduleId: string): ModuleVisual {
-  return MODULE_VISUALS[moduleId] ?? FALLBACK_VISUAL;
+export function getChapterVisual(chapter: Pick<ChapterSpec, 'id' | 'accent'>) {
+  return { ...CHAPTER_VISUALS[chapter.id], accent: chapter.accent };
 }
 
 export const LAYER_COLORS: Record<string, string> = {
@@ -32,17 +21,17 @@ export const LAYER_COLORS: Record<string, string> = {
   L3: '#10B981',
 };
 
-/** 模块卡片顶部微缩示意图（纯 SVG，无外部素材） */
-export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent: string }): React.ReactElement {
+export function ChapterMicroSvg({ chapterId, accent }: { chapterId: string; accent: string }): React.ReactElement {
   const c = accent;
   const common = {
     className: 'ha-micro',
     viewBox: '0 0 400 74',
     preserveAspectRatio: 'xMidYMid meet' as const,
     fill: 'none',
+    'aria-hidden': true,
   };
 
-  if (moduleId === 'm1-basics-features') {
+  if (chapterId === 'ch2-basics') {
     const cells: React.ReactElement[] = [];
     for (let r = 0; r < 3; r++) {
       for (let q = 0; q < 25; q++) {
@@ -60,7 +49,7 @@ export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent:
     );
   }
 
-  if (moduleId === 'm2-classification') {
+  if (chapterId === 'ch3-classification') {
     const inN = [26, 36, 46, 56];
     const hidN = [22, 32, 42, 52, 62];
     const outN = [30, 42, 54];
@@ -89,7 +78,7 @@ export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent:
     );
   }
 
-  if (moduleId === 'm3-segmentation') {
+  if (chapterId === 'ch4-segmentation') {
     return (
       <svg {...common} stroke={c} strokeWidth={1.4}>
         <path d="M14 64 C 80 24, 170 20, 240 40 S 340 66, 386 34 L386 64 Z" fill={c} opacity={0.16} />
@@ -101,7 +90,7 @@ export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent:
     );
   }
 
-  if (moduleId === 'm4-detection') {
+  if (chapterId === 'ch5-detection') {
     return (
       <svg {...common} stroke={c} strokeWidth={1.6}>
         <rect x={20} y={26} width={110} height={38} rx={4} />
@@ -113,7 +102,7 @@ export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent:
     );
   }
 
-  if (moduleId === 'm5-recognition') {
+  if (chapterId === 'ch6-recognition') {
     const emb: Array<[number, number]> = [
       [200, 30],
       [230, 42],
@@ -146,16 +135,42 @@ export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent:
     );
   }
 
+  if (chapterId === 'ch7-tracking') {
+    return (
+      <svg {...common} stroke={c} strokeWidth={1.6}>
+        <path d="M15 30 C115 56 174 52 239 33 S339 13 385 36" strokeDasharray="4 5" opacity={0.54} />
+        <path d="M15 59 C99 34 176 70 242 57 S327 34 385 58" opacity={0.42} />
+        <path className="ha-micro-flow" d="M15 59 C99 34 176 70 242 57 S327 34 385 58" strokeWidth={2.3} />
+        <ellipse className="ha-micro-blink" cx="120" cy="45" rx="40" ry="18" strokeDasharray="3 3" />
+        <g className="ha-micro-track">
+          <rect x="96" y="30" width="48" height="27" rx="4" fill={c} fillOpacity="0.10" />
+          <text x="108" y="47" fill={c} stroke="none" fontSize="9">ID#1</text>
+        </g>
+        <g className="ha-micro-track ha-micro-track--second">
+          <rect x="277" y="39" width="48" height="27" rx="4" fill={c} fillOpacity="0.10" />
+          <text x="289" y="56" fill={c} stroke="none" fontSize="9">ID#2</text>
+        </g>
+      </svg>
+    );
+  }
+
+  const joints = [[295, 27], [293, 39], [275, 46], [309, 45], [256, 62], [328, 54], [247, 58], [348, 37],
+    [288, 68], [303, 67], [276, 84], [318, 79], [265, 96], [326, 95]];
   return (
-    <svg {...common} stroke={c} strokeWidth={1.8} strokeLinecap="round">
-      <path d="M14 62 C 70 54, 130 64, 190 52 S 320 40, 386 28" strokeDasharray="3 3" opacity={0.55} />
-      <g className="ha-micro-float">
-        <path d="M190 24 L190 33 M180 36 L200 36 M190 33 L190 45 M180 36 L174 46 M174 46 L176 56 M200 36 L206 46 M206 46 L204 56 M190 45 L183 56 M183 56 L181 66 M190 45 L197 56 M197 56 L199 66" />
-        <circle cx={190} cy={24} r={3.2} fill={c} />
-        <circle cx={180} cy={36} r={2.3} fill={c} />
-        <circle cx={200} cy={36} r={2.3} fill={c} />
+    <svg {...common} viewBox="0 0 600 112" stroke={c} strokeLinecap="round">
+      <g opacity="0.28">
+        {Array.from({ length: 32 }, (_, i) => {
+          const x = 67 + (i % 8) * 64;
+          const y = 29 + Math.floor(i / 8) * 21;
+          return <path key={i} d={`M${x} ${y} l16 -5 m-7 -3 l7 3 -4 5`} />;
+        })}
       </g>
-      <ellipse cx={190} cy={45} rx={38} ry={24} opacity={0.34} strokeDasharray="2 3" />
+      <path className="ha-micro-flow" d="M28 79 H83 l10 -9 9 18 11 -25 10 19 H199 M400 79 H460 l10 -9 9 18 11 -25 10 19 H571" strokeWidth="2" />
+      <g className="ha-micro-float" strokeWidth="2.2">
+        <path d="M295 27 L293 39 275 46 256 62 247 58 M293 39 L309 45 328 54 348 37 M275 46 L288 68 276 84 265 96 M309 45 L303 67 318 79 326 95 M288 68 L303 67" />
+        <path d="M248 53 Q257 47 266 54 M315 40 Q328 36 339 44" strokeWidth="1" strokeDasharray="3 3" />
+        {joints.map(([x, y]) => <circle key={x} cx={x} cy={y} r={x === 295 ? 4.5 : 2.5} fill="white" />)}
+      </g>
     </svg>
   );
 }
@@ -164,7 +179,7 @@ export function ModuleMicroSvg({ moduleId, accent }: { moduleId: string; accent:
 export function LayerDots({ summary }: { summary: string }): React.ReactElement {
   const found = summary.match(/L\d/g) ?? [];
   return (
-    <span className="ha-layer-dots">
+    <span className="ha-layer-dots" aria-hidden="true">
       {found.map((l) => (
         <i key={l} style={{ ['--dot' as string]: LAYER_COLORS[l] ?? '#94A3B8' }} />
       ))}

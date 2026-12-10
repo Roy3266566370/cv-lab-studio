@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { YOLO3_FLOWCHART } from './flowcharts';
 import { AuditFilterPanel, type AuditFilterItem } from '../../components/workbench/AuditFilterPanel';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -12,7 +14,7 @@ import {
   loadImageAsImageData,
   loadJsonAsset,
 } from '../../core/assetLoader';
-import type { NormalizedDetection, PipelineStep } from '../../core/types';
+import type { AlgorithmLabProps, NormalizedDetection, PipelineStep } from '../../core/types';
 
 interface YoloDetectionItem extends NormalizedDetection {
   isRawAnchor?: boolean;
@@ -80,8 +82,11 @@ const STEPS: PipelineStep[] = [
   },
 ];
 
-export const YoloLab: React.FC = () => {
-  const [step, setStep] = useState(4);
+export const YoloLab: React.FC<AlgorithmLabProps> = ({ initialView }) => {
+  const [step, setStep] = useState(() => {
+    const index = STEPS.findIndex(({ id }) => id === initialView);
+    return index >= 0 ? index : 4;
+  });
   const [asset, setAsset] = useState<YoloAsset | null>(null);
   const [imgData, setImgData] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(600, 390),
@@ -694,12 +699,24 @@ export const YoloLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
-      title="单阶段检测解剖：YOLOv1 / YOLOv3 网格与实时 NMS"
+      title="单阶段检测解剖：YOLOv3 网格与实时 NMS"
       subtitle="基于上机 5 真实城市交通检测产物 (traffic.jpeg)，悬停网格探查类别响应并实时运行贪心非极大值抑制"
       engine="L1+L3"
       steps={STEPS}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={YOLO3_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={{
+            conf: `τ=${effectiveConfThresh.toFixed(2)}`,
+            nms: `IoU=${iouThresh.toFixed(2)}`,
+            out: asset ? `${nmsResult.kept.length}框` : undefined,
+          }}
+        />
+      }
       speed={speed}
       onSpeedChange={setSpeed}
       enableMacroTour

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { CANNY_FLOWCHART, SLIC_FLOWCHART } from './flowcharts';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { CompareStage, type StageViewMode } from '../../components/workbench/CompareStage';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -22,7 +24,7 @@ import {
   createSyntheticCalibrationImageData,
   loadImageAsImageData,
 } from '../../core/assetLoader';
-import type { PipelineStep, SampleImageItem } from '../../core/types';
+import type { AlgorithmLabProps, PipelineStep, SampleImageItem } from '../../core/types';
 
 const SAMPLES: SampleImageItem[] = [
   { id: 'lena', label: 'Lena 标准图', url: 'data/samples/lena.png' },
@@ -205,9 +207,11 @@ function renderHysteresisDiffusion(
   return out;
 }
 
-export const CannySlicLab: React.FC = () => {
-  const [subAlgo, setSubAlgo] = useState<'canny' | 'slic'>('canny');
-  const [step, setStep] = useState(4);
+export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const focusedMode = focusMode === 'slic' || focusMode === 'canny' ? focusMode : undefined;
+  const [selectedAlgo, setSubAlgo] = useState<'canny' | 'slic'>(initialView === 'slic' ? 'slic' : 'canny');
+  const subAlgo = focusedMode ?? selectedAlgo;
+  const [step, setStep] = useState(focusedMode ? 0 : subAlgo === 'slic' ? 1 : 4);
   const [selectedSample, setSelectedSample] = useState('lena');
   const [srcImg, setSrcImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(340, 250),
@@ -702,6 +706,14 @@ export const CannySlicLab: React.FC = () => {
   const activeSteps = subAlgo === 'canny' ? CANNY_STEPS : SLIC_STEPS;
   const safeStep = Math.min(step, activeSteps.length - 1);
   const activeStepObj = activeSteps[safeStep];
+  const showHysteresisCaption = !focusedMode || safeStep === 4;
+  const handleStepChange = (index: number) => {
+    setStep(index);
+    if (subAlgo === 'canny' && index !== 4) {
+      setHystHop(null);
+      setHystPlaying(false);
+    }
+  };
 
   // 左右对比：上一步 vs 本步（仅 Canny 且非首步）
   const cannyBeforeImage = useMemo(
@@ -813,18 +825,34 @@ export const CannySlicLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
-      title="Canny 5 步边缘解剖 & SLIC 超像素迭代"
-      subtitle="对比边界梯度细化滞后追踪（Canny）与局部颜色-空间紧凑聚类超像素分割（SLIC）"
+      title={
+        focusedMode === 'slic'
+          ? 'SLIC 超像素贴合迭代'
+          : focusedMode === 'canny'
+            ? 'Canny 5 步边缘检测解剖'
+            : 'Canny 5 步边缘解剖 & SLIC 超像素迭代'
+      }
+      subtitle={
+        focusedMode === 'slic'
+          ? '调节紧密度与超像素数量，逐轮观察像素分配、质心更新与轮廓贴合。'
+          : focusedMode === 'canny'
+            ? '从灰度与高斯平滑开始，沿梯度方向细化边缘，再用双阈值追踪连通的弱边缘。'
+            : '对比边界梯度细化滞后追踪（Canny）与局部颜色-空间紧凑聚类超像素分割（SLIC）'
+      }
       engine="L1"
       steps={activeSteps}
       currentStep={safeStep}
-      onStepChange={(i) => {
-        setStep(i);
-        if (subAlgo === 'canny' && i !== 4) {
-          setHystHop(null);
-          setHystPlaying(false);
-        }
-      }}
+      onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={subAlgo === 'canny' ? CANNY_FLOWCHART : SLIC_FLOWCHART}
+          currentStep={safeStep}
+          onStepChange={handleStepChange}
+          liveMetrics={subAlgo === 'canny'
+            ? { gauss: `σ=${sigma.toFixed(1)}`, cls: `${lowThresh}/${highThresh}` }
+            : { seed: `K=${slicK}`, dist: `M=${compactness}`, iter: `${slicIter}轮` }}
+        />
+      }
       isPlaying={isPlaying}
       onTogglePlay={() => setIsPlaying((p) => !p)}
       speed={speed}
@@ -842,41 +870,45 @@ export const CannySlicLab: React.FC = () => {
       }}
       toolbarExtra={
         <div className="flex flex-wrap items-center gap-2">
-          <div
-            className="flex rounded-full border p-0.5 text-xs font-semibold"
-            style={{ background: 'var(--bg-surface-alt)', borderColor: 'var(--border-subtle)' }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setSubAlgo('canny');
-                setStep(4);
-              }}
-              className="cursor-pointer rounded-full px-3 py-1 transition-all"
-              style={
-                subAlgo === 'canny'
-                  ? { background: 'var(--accent-primary)', color: '#fff' }
-                  : { color: 'var(--text-secondary)' }
-              }
+          {!focusedMode && (
+            <div
+              className="flex rounded-full border p-0.5 text-xs font-semibold"
+              style={{ background: 'var(--bg-surface-alt)', borderColor: 'var(--border-subtle)' }}
             >
-              Canny 5 步解剖
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSubAlgo('slic');
-                setStep(1);
-              }}
-              className="cursor-pointer rounded-full px-3 py-1 transition-all"
-              style={
-                subAlgo === 'slic'
-                  ? { background: 'var(--accent-primary)', color: '#fff' }
-                  : { color: 'var(--text-secondary)' }
-              }
-            >
-              SLIC 超像素迭代
-            </button>
-          </div>
+              <button
+                type="button"
+                aria-pressed={subAlgo === 'canny'}
+                onClick={() => {
+                  setSubAlgo('canny');
+                  setStep(4);
+                }}
+                className="cursor-pointer rounded-full px-3 py-1 transition-all"
+                style={
+                  subAlgo === 'canny'
+                    ? { background: 'var(--accent-primary)', color: '#fff' }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                Canny 5 步解剖
+              </button>
+              <button
+                type="button"
+                aria-pressed={subAlgo === 'slic'}
+                onClick={() => {
+                  setSubAlgo('slic');
+                  setStep(1);
+                }}
+                className="cursor-pointer rounded-full px-3 py-1 transition-all"
+                style={
+                  subAlgo === 'slic'
+                    ? { background: 'var(--accent-primary)', color: '#fff' }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                SLIC 超像素迭代
+              </button>
+            </div>
+          )}
 
           <SamplePicker
             samples={SAMPLES}
@@ -907,7 +939,9 @@ export const CannySlicLab: React.FC = () => {
               onDarkSlotChange={setDarkSlot}
               captionLeft={
                 subAlgo === 'canny'
-                  ? '三色滞后视图：荧光绿=强边缘 · 琥珀橙=连通保留的弱边缘 · 玫红=孤立被抑制的弱边缘'
+                  ? showHysteresisCaption
+                    ? '三色滞后视图：荧光绿=强边缘 · 琥珀橙=连通保留的弱边缘 · 玫红=孤立被抑制的弱边缘'
+                    : undefined
                   : [
                       '原图上的青色网格间隔为 S，琥珀点标出初始网格种子',
                       '青色区域为当前簇的像素归属，琥珀框为该种子的 2S×2S 搜索窗口',
@@ -917,7 +951,9 @@ export const CannySlicLab: React.FC = () => {
               }
               captionRight={
                 subAlgo === 'canny'
-                  ? `强:${cannyResult.counts.strong} · 弱保留:${cannyResult.counts.weakKept} · 抑制:${cannyResult.counts.weakSuppressed}`
+                  ? showHysteresisCaption
+                    ? `强:${cannyResult.counts.strong} · 弱保留:${cannyResult.counts.weakKept} · 抑制:${cannyResult.counts.weakSuppressed}`
+                    : `${srcImg.width} × ${srcImg.height}`
                   : safeStep === 0
                     ? `${slicSeeds.length} 个网格种子 · S=${slicSpacing}`
                     : slicState.rgba
@@ -1408,7 +1444,7 @@ export const CannySlicLab: React.FC = () => {
             compact
             nodes={cannyFlowNodes.map((n, i) => ({ ...n, thumbnailUrl: cannyThumbs[i] }))}
             currentStep={safeStep}
-            onStepSelect={setStep}
+            onStepSelect={focusedMode ? handleStepChange : setStep}
           />
         ) : (
           <ProcessFlowStrip

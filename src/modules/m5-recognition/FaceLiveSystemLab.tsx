@@ -12,6 +12,8 @@ import {
   UserX,
 } from 'lucide-react';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { FACE_LIVE_FLOWCHART } from './flowcharts';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
 import { loadImageElement } from '../../core/assetLoader';
 import {
@@ -714,6 +716,8 @@ export const FaceLiveSystemLab: React.FC = () => {
     [gallery],
   );
 
+  const handleStageSelect = (index: number) => setInspectStage(index as InspectStage);
+
   // =====================================================================
   // 渲染
   // =====================================================================
@@ -789,6 +793,18 @@ export const FaceLiveSystemLab: React.FC = () => {
       )}
 
       {/* ===== 三区工作台 ===== */}
+      <AlgorithmFlowchartPanel
+        spec={FACE_LIVE_FLOWCHART}
+        currentStep={inspectStage}
+        onStepChange={handleStageSelect}
+        stepLabelPrefix="阶段"
+        liveMetrics={{
+          mc: `conf≥${minConf.toFixed(2)}`,
+          desc: '128D',
+          match: `${totalSamples} 样本`,
+          th: `τ=${tau.toFixed(2)}`,
+        }}
+      />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         {/* ===== 区域 A：底库管理 ===== */}
         <aside className="space-y-3 xl:col-span-3">
@@ -1265,7 +1281,7 @@ export const FaceLiveSystemLab: React.FC = () => {
       <ProcessFlowStrip
         title="实时端到端流水线 · 每完成一帧推理刷新一次"
         currentStep={inspectStage}
-        onStepSelect={(index) => setInspectStage(index as InspectStage)}
+        onStepSelect={handleStageSelect}
         nodes={[
           {
             id: 'detect',

@@ -13,6 +13,7 @@ export interface PipelineStepperProps {
   onReset?: () => void;
   rightSlot?: React.ReactNode;
   enableKeyboard?: boolean;
+  showControls?: boolean;
 }
 
 const SPEEDS = [0.5, 1, 2];
@@ -28,10 +29,12 @@ export const PipelineStepper: React.FC<PipelineStepperProps> = ({
   onReset,
   rightSlot,
   enableKeyboard = true,
+  showControls = true,
 }) => {
   useEffect(() => {
     if (!enableKeyboard) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -49,6 +52,7 @@ export const PipelineStepper: React.FC<PipelineStepperProps> = ({
         e.preventDefault();
         onStepChange(Math.min(steps.length - 1, currentStep + 1));
       } else if (e.key === ' ' && onTogglePlay) {
+        if (e.target instanceof Element && e.target.closest('button, [role="button"], [role="tab"]')) return;
         e.preventDefault();
         onTogglePlay();
       }
@@ -56,6 +60,8 @@ export const PipelineStepper: React.FC<PipelineStepperProps> = ({
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [enableKeyboard, currentStep, steps.length, onStepChange, onTogglePlay]);
+
+  if (!showControls) return null;
 
   return (
     <div

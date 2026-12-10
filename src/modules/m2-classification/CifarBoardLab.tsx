@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
@@ -8,6 +9,7 @@ import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import { MetricChart } from '../../components/charts/MetricChart';
 import { loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
+import { RESNET_FLOWCHART } from './flowcharts';
 
 interface CifarSampleCard {
   testIndex: number;
@@ -161,6 +163,7 @@ export const CifarBoardLab: React.FC = () => {
   }, []);
 
   const selectedSample = asset?.samples?.[selectedIdx] ?? null;
+  const predictedClass = selectedSample?.predictedClass;
   const selectedLayer = RESNET_LAYER_SPECS[selectedLayerIdx];
   const handleStepChange = (index: number) => {
     setStep(index);
@@ -300,6 +303,17 @@ export const CifarBoardLab: React.FC = () => {
       steps={STEPS}
       currentStep={step}
       onStepChange={handleStepChange}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={RESNET_FLOWCHART}
+          currentStep={step}
+          onStepChange={handleStepChange}
+          liveMetrics={{
+            train: `${asset?.epochs ?? 200} Ep`,
+            out: predictedClass && predictedClass.length > 8 ? `${predictedClass.slice(0, 7)}…` : predictedClass,
+          }}
+        />
+      }
       enableMacroTour
       stageSlot={
         <CanvasViewport

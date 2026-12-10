@@ -616,6 +616,35 @@
 }
 
 /* 知识脉络星图 */
+.ha-stage-chapter {
+  display: inline-block;
+  margin-bottom: 9px;
+  padding: 4px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ha-stage-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.ha-stage-links :is(a, button) {
+  color: var(--accent-primary);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ha-stage-links :is(a, button):hover {
+  text-decoration: underline;
+}
+
 .ha-kg-bar {
   position: relative;
   z-index: 5;
@@ -666,7 +695,6 @@
 
 .ha-kg-canvas-wrap {
   position: relative;
-  height: 440px;
   width: 100%;
 }
 
@@ -675,6 +703,29 @@
   width: 100%;
   height: 100%;
   cursor: crosshair;
+}
+
+#atlas {
+  scroll-margin-top: 8rem;
+}
+
+.ha-kg-stage {
+  position: relative;
+  height: clamp(320px, 58vw, 440px);
+}
+
+.ha-kg-node {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.ha-kg-node:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
 }
 
 .ha-kg-tooltip {
@@ -743,6 +794,13 @@
   padding: 6px 9px;
 }
 
+.ha-kg-tip-action {
+  margin-top: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
 .ha-kg-legend {
   position: absolute;
   left: 22px;
@@ -768,7 +826,7 @@
   }
 }
 
-/* ================= 模块卡片 ================= */
+/* ================= 章节卡片 ================= */
 .ha-atlas-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -781,7 +839,7 @@
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 620px) {
   .ha-atlas-grid {
     grid-template-columns: 1fr;
   }
@@ -789,6 +847,7 @@
 
 .ha-mod-card {
   position: relative;
+  min-width: 0;
   overflow: hidden;
   padding: 20px 20px 16px;
   display: flex;
@@ -797,6 +856,49 @@
   cursor: pointer;
   transition: transform 0.24s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.24s ease, border-color 0.24s ease;
   will-change: transform;
+}
+
+.ha-featured-wrap {
+  margin-top: 16px;
+}
+
+.ha-featured-left,
+.ha-featured-right {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ha-featured-right {
+  flex: 1;
+}
+
+.ha-mod-card--featured {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
+  gap: 18px 24px;
+  align-items: stretch;
+  padding: 22px 24px;
+}
+
+.ha-mod-card--featured .ha-mod-visual {
+  height: 112px;
+}
+
+.ha-mod-card--featured .ha-lab-row {
+  min-height: 48px;
+}
+
+@media (max-width: 960px) {
+  .ha-mod-card--featured {
+    grid-template-columns: 1fr;
+    padding: 20px 20px 16px;
+  }
+
+  .ha-mod-card--featured .ha-mod-visual {
+    height: 82px;
+  }
 }
 
 .ha-mod-card::before {
@@ -837,8 +939,8 @@
   transition: opacity 0.3s ease;
 }
 
-.ha-mod-card:hover .ha-glow,
-.ha-mod-card:hover .ha-edge {
+.ha-mod-card:is(:hover, :focus-within) .ha-glow,
+.ha-mod-card:is(:hover, :focus-within) .ha-edge {
   opacity: 1;
 }
 
@@ -898,6 +1000,7 @@
 }
 
 .ha-mod-visual {
+  pointer-events: none;
   position: relative;
   height: 74px;
   border-radius: 13px;
@@ -1000,28 +1103,28 @@
   }
 }
 
-.ha-mod-card:hover .ha-micro-kernel,
-.ha-mod-card:hover .ha-micro-flow,
-.ha-mod-card:hover .ha-micro-float {
-  animation-duration: 2.2s, 0.8s, 2s;
+.ha-micro-track {
+  animation: haTrack 4s ease-in-out infinite alternate;
 }
 
-.ha-mod-title-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
+.ha-micro-track--second {
+  animation-direction: alternate-reverse;
 }
+
+@keyframes haTrack {
+  to { transform: translate(25px, -4px); }
+}
+
+.ha-mod-card:hover .ha-micro-kernel { animation-duration: 2.2s; }
+.ha-mod-card:hover .ha-micro-flow { animation-duration: 0.8s; }
+.ha-mod-card:hover .ha-micro-float,
+.ha-mod-card:hover .ha-micro-track,
+.ha-mod-card:hover .ha-micro-blink { animation-duration: 2s; }
 
 .ha-mod-title {
   font-size: 16.5px;
   font-weight: 800;
   letter-spacing: -0.01em;
-}
-
-.ha-mod-count {
-  font-size: 11px;
-  color: var(--text-muted);
 }
 
 .ha-mod-desc {
@@ -1037,6 +1140,8 @@
 }
 
 .ha-lab-row {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -1050,6 +1155,7 @@
   font-size: 12.5px;
   font-weight: 600;
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: all 0.18s ease;
 }
@@ -1067,12 +1173,12 @@
 
 .ha-lab-name {
   flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .ha-lab-engine {
+  flex-shrink: 0;
   font-size: 10px;
   color: var(--text-muted);
   padding: 1px 6px;
@@ -1110,7 +1216,7 @@
   margin-top: auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   padding-top: 11px;
   border-top: 1px dashed rgba(148, 163, 184, 0.36);
   font-size: 11px;
@@ -1119,10 +1225,23 @@
 
 .ha-mod-enter {
   font-weight: 700;
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 60%, #182337);
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  text-decoration: none;
+}
+
+.ha-mod-enter::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.ha-lab-row:focus-visible,
+.ha-mod-enter:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .ha-mod-enter span {
@@ -1131,6 +1250,23 @@
 
 .ha-mod-card:hover .ha-mod-enter span {
   transform: translateX(4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ha-mod-card.ha-reveal {
+    opacity: 1;
+    transform: none !important;
+    transition: none;
+  }
+
+  .ha-mod-card :is(.ha-micro-kernel, .ha-micro-flow, .ha-micro-float, .ha-micro-track, .ha-micro-blink) {
+    animation: none;
+  }
+
+  .ha-mod-card:hover .ha-micro,
+  .ha-mod-card :is(.ha-lab-row:hover, .ha-lab-row:hover .ha-lab-arrow, .ha-mod-enter span) {
+    transform: none;
+  }
 }
 
 /* ================= 语义色图例 ================= */
@@ -1281,9 +1417,12 @@
   z-index: 80;
   width: 320px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
   padding: 12px 14px;
   border-radius: 14px;
-  background: rgba(15, 23, 42, 0.95);
+  background: rgba(15, 23, 42, 0.89);
+  backdrop-filter: blur(14px);
   border: 1px solid rgba(99, 102, 241, 0.45);
   box-shadow: 0 22px 44px -14px rgba(15, 23, 42, 0.65);
   color: #e2e8f0;
@@ -1306,6 +1445,10 @@
 }
 
 .ha-lp-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
   font-size: 10px;
   padding: 1px 7px;
   border-radius: 999px;

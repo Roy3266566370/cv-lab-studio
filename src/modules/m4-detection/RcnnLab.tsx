@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
+import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
+import { FASTER_RCNN_FLOWCHART, RCNN_FLOWCHART } from './flowcharts';
 import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
@@ -9,7 +11,7 @@ import {
   loadImageAsImageData,
   loadJsonAsset,
 } from '../../core/assetLoader';
-import type { NormalizedDetection, PipelineStep } from '../../core/types';
+import type { AlgorithmLabProps, NormalizedDetection, PipelineStep } from '../../core/types';
 
 interface RcnnScene {
   id: string;
@@ -80,9 +82,20 @@ const STEPS: PipelineStep[] = [
   },
 ];
 
-export const RcnnLab: React.FC = () => {
-  const [step, setStep] = useState(4);
-  const [family, setFamily] = useState<'mask' | 'faster'>('mask');
+const FASTER_STEPS = STEPS.slice(0, 4);
+const MASK_FOCUS_FLOWCHART = {
+  ...RCNN_FLOWCHART,
+  title: 'Mask R-CNN · 实例分割流程图与关键代码',
+  subtitle: '由 FPN 和 RPN 产生候选，RoI Align 对齐后并行输出类别、精修框与逐实例掩码。',
+};
+
+export const RcnnLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
+  const isFasterFocus = focusMode === 'faster';
+  const isMaskFocus = focusMode === 'mask';
+  const lockedFamily = isFasterFocus ? 'faster' : isMaskFocus ? 'mask' : null;
+  const [selectedFamily, setFamily] = useState<'mask' | 'faster'>(initialView === 'faster' ? 'faster' : 'mask');
+  const family = lockedFamily ?? selectedFamily;
+  const [step, setStep] = useState(family === 'faster' ? 3 : 4);
   const [fasterData, setFasterData] = useState<RcnnAssetFile | null>(null);
   const [maskData, setMaskData] = useState<RcnnAssetFile | null>(null);
   const [sceneIdx, setSceneIdx] = useState(0);
@@ -484,15 +497,33 @@ export const RcnnLab: React.FC = () => {
   };
 
   const activeStep = STEPS[step];
+  const visibleSteps = isFasterFocus ? FASTER_STEPS : STEPS;
 
   return (
     <AlgorithmWorkbench
-      title="两阶段检测与实例分割：Faster R-CNN / Mask R-CNN"
-      subtitle="解剖 FPN + RPN + RoI Align 两阶段精修流水线；Mask R-CNN 原始 box_yxyx 已严格归一化对齐为 box_xyxy"
+      title={isFasterFocus ? 'Faster R-CNN 两阶段目标检测' : isMaskFocus ? 'Mask R-CNN 实例分割与像素掩码' : '两阶段检测与实例分割：Faster R-CNN / Mask R-CNN'}
+      subtitle={isFasterFocus
+        ? '从 FPN 特征与 RPN 候选框，逐步追踪 RoI 特征对齐、类别分类与边框精修。'
+        : isMaskFocus
+          ? '观察 RoI Align 如何保留空间对齐，以及并行掩码头如何为各个实例预测像素区域。'
+          : '解剖 FPN + RPN + RoI Align 两阶段精修流水线；Mask R-CNN 原始 box_yxyx 已严格归一化对齐为 box_xyxy'}
       engine="L3+L1"
-      steps={STEPS}
+      steps={visibleSteps}
       currentStep={step}
       onStepChange={setStep}
+      flowchartSlot={
+        <AlgorithmFlowchartPanel
+          spec={isFasterFocus ? FASTER_RCNN_FLOWCHART : isMaskFocus ? MASK_FOCUS_FLOWCHART : RCNN_FLOWCHART}
+          currentStep={step}
+          onStepChange={setStep}
+          liveMetrics={{
+            anc: rcnnMath ? `${rcnnMath.anchors.length}锚框` : undefined,
+            prop: rcnnMath ? '示意候选' : undefined,
+            mask: family === 'mask' ? '启用' : '关闭',
+            out: currentScene ? `${filteredDetections.length}框` : undefined,
+          }}
+        />
+      }
       enableMacroTour
       onReset={() => {
         setScoreThresh(0.65);
@@ -501,12 +532,13 @@ export const RcnnLab: React.FC = () => {
       }}
       toolbarExtra={
         <div className="flex flex-wrap items-center gap-2">
-          <div
+          {!lockedFamily && <div
             className="flex rounded-full border p-0.5 text-xs font-semibold"
             style={{ background: 'var(--bg-surface-alt)', borderColor: 'var(--border-subtle)' }}
           >
             <button
               type="button"
+              aria-pressed={family === 'mask'}
               onClick={() => {
                 setFamily('mask');
                 setSceneIdx(0);
@@ -523,6 +555,7 @@ export const RcnnLab: React.FC = () => {
             </button>
             <button
               type="button"
+              aria-pressed={family === 'faster'}
               onClick={() => {
                 setFamily('faster');
                 setSceneIdx(0);
@@ -537,7 +570,7 @@ export const RcnnLab: React.FC = () => {
             >
               Faster R-CNN 两阶段检测
             </button>
-          </div>
+          </div>}
 
           {activeScenes.map((sc, idx) => (
             <button
@@ -566,7 +599,9 @@ export const RcnnLab: React.FC = () => {
           height={imgData.height}
           darkSlot={darkSlot}
           onDarkSlotChange={setDarkSlot}
-          captionLeft="点击画布中任意检出目标框，可在右侧检视其归一化坐标 box_xyxy、置信度与实例掩码像素面积"
+          captionLeft={isFasterFocus
+            ? '点击画布中的检测框，查看归一化坐标 box_xyxy、类别与置信度。'
+            : '点击画布中任意检出目标框，可在右侧检视其归一化坐标 box_xyxy、置信度与实例掩码像素面积'}
           captionRight={`${family === 'mask' ? 'Mask R-CNN' : 'Faster R-CNN'} · 检出 ${filteredDetections.length} 个实例`}
         >
           <canvas
@@ -641,7 +676,7 @@ export const RcnnLab: React.FC = () => {
                       (selectedDet.box_xyxy[3] - selectedDet.box_xyxy[1]),
                   )}{' '}
                   px²
-                  {selectedDet.maskPixels ? ` · 实测掩码像素: ${selectedDet.maskPixels} px` : ''}
+                  {!isFasterFocus && selectedDet.maskPixels ? ` · 实测掩码像素: ${selectedDet.maskPixels} px` : ''}
                 </div>
               </div>
             )}
@@ -653,29 +688,29 @@ export const RcnnLab: React.FC = () => {
                 id: 'rpn-reg',
                 label: 'RPN 回归修正',
                 badge: 'Δ对齐',
-                observation: '已定位 Step 2：琥珀虚线 anchor 经回归平移/缩放后对齐绿色 GT 框，红色箭头即 (tx,ty,tw,th) 的几何含义',
+                observation: '在 RPN 前景筛选中，琥珀色虚线框经平移缩放后对齐绿色目标框，红色箭头展示回归偏移。',
                 onApply: () => setStep(2),
               },
               {
                 id: 'roi-align',
                 label: 'RoI Align vs Pooling',
                 badge: '量化误差',
-                observation: '已定位 Step 3：绿点=Align 浮点双线性采样，红点=Pooling 取整点，红色连线即被 Align 消除的亚像素偏移',
+                observation: '对照绿色的 RoI Align 浮点采样点与红色的 RoI Pooling 取整点，红线表示两者的亚像素偏移。',
                 onApply: () => {
-                  setFamily('mask');
+                  if (!lockedFamily) setFamily('mask');
                   setStep(3);
                 },
               },
-              {
+              ...(!isFasterFocus ? [{
                 id: 'mask-head',
                 label: 'Mask 实例掩码',
                 badge: '双头',
                 observation: '已切至 Mask 分支末步：每个检出实例叠加独立二值掩码，点击画布目标可查看其掩码像素面积',
                 onApply: () => {
-                  setFamily('mask');
+                  if (!lockedFamily) setFamily('mask');
                   setStep(4);
                 },
-              },
+              }] : []),
             ]}
           />
         </>
@@ -691,15 +726,16 @@ export const RcnnLab: React.FC = () => {
       insightSlot={
         <div className="spectral-panel space-y-2.5 p-3.5 text-xs leading-relaxed">
           <div className="font-bold" style={{ color: 'var(--text-primary)' }}>
-            两阶段检测观察要点
+            {isMaskFocus ? 'Mask R-CNN 观察要点' : '两阶段检测观察要点'}
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
             RPN 先在密集 Anchor 上做前景/背景二分类与粗回归，只保留高分候选送入第二阶段，
             把「检测」拆成先粗后精两级，兼顾召回与算力。
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
-            RoI Pooling 对边界两次取整会引入量化误差，对 3×3 甚至 7×7 小特征图尤其敏感；
-            RoI Align 改用浮点双线性采样彻底消除该偏移，是实例分割精度的关键改进。
+            {isFasterFocus
+              ? 'RoI Align 用双线性采样保留浮点坐标。对齐后的区域特征同时送入分类头与回归头，得到类别与精修检测框。'
+              : 'RoI Pooling 对边界两次取整会引入量化误差，对 3×3 甚至 7×7 小特征图尤其敏感；RoI Align 改用浮点双线性采样消除该偏移，是实例分割精度的关键改进。'}
           </div>
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
@@ -713,10 +749,10 @@ export const RcnnLab: React.FC = () => {
       }
       stageFooterSlot={
         <ProcessFlowStrip
-          title="两阶段检测流水线：FPN → RPN → RoI Align → 双头输出"
+          title={isFasterFocus ? 'Faster R-CNN 两阶段检测流程' : isMaskFocus ? 'Mask R-CNN 实例分割流程' : '两阶段检测流水线：FPN → RPN → RoI Align → 双头输出'}
           compact
           currentStep={step}
-          onStepSelect={(i) => setStep(i)}
+          onStepSelect={setStep}
           nodes={[
             { id: 'backbone', title: 'Backbone + FPN', inputLabel: '原图 RGB', outputLabel: 'P2–P6 多尺度金字塔', shapeBadge: 'stride 4–64' },
             {
@@ -735,9 +771,11 @@ export const RcnnLab: React.FC = () => {
             },
             {
               id: 'roi',
-              title: 'RoI Align',
+              title: isFasterFocus ? 'RoI Align 与 cls + box' : 'RoI Align',
               inputLabel: '浮点双线性采样',
-              outputLabel: rcnnMath ? `取整误差≤${rcnnMath.maxQuantErr.toFixed(2)}px → Align 免除` : '消除两次量化',
+              outputLabel: isFasterFocus
+                ? `类别 + ${filteredDetections.length} 个精修框`
+                : rcnnMath ? `取整误差≤${rcnnMath.maxQuantErr.toFixed(2)}px → Align 免除` : '消除两次量化',
               shapeBadge: '3×3 bin',
               retentionPercent: rcnnMath ? Math.round((1 - rcnnMath.maxQuantErr / 2) * 100) : undefined,
             },
@@ -748,7 +786,7 @@ export const RcnnLab: React.FC = () => {
               outputLabel: `检出 ${filteredDetections.length} 实例${family === 'mask' ? ' + 逐类掩码' : ''}`,
               shapeBadge: family === 'mask' ? '3 任务' : '2 任务',
             },
-          ]}
+          ].slice(0, visibleSteps.length)}
         />
       }
     />
