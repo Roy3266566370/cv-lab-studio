@@ -175,14 +175,9 @@
   text-align: center;
 }
 
-.ha-hero-grid .ha-hero-desc,
-.ha-hero-grid .ha-hero-stats {
-  margin-left: auto;
-  margin-right: auto;
-}
-
 .ha-hero-grid .ha-hero-desc {
   max-width: 720px;
+  margin-inline: auto;
 }
 
 .ha-hero-grid .ha-traits {
@@ -305,7 +300,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 20px;
   animation: haFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
 }
 
@@ -327,43 +321,6 @@
   height: 6px;
   border-radius: 50%;
   background: var(--accent-secondary);
-}
-
-.ha-hero-stats {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  max-width: 620px;
-  animation: haFadeUp 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.44s both;
-}
-
-@media (max-width: 620px) {
-  .ha-hero-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-.ha-stat {
-  padding: 11px 13px;
-  border-radius: var(--radius-inner);
-  background: rgba(255, 255, 255, 0.74);
-  border: 1px solid var(--border-subtle);
-}
-
-.ha-stat-val {
-  font-size: 23px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  background: var(--btn-gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.ha-stat-label {
-  font-size: 11px;
-  color: var(--text-muted);
-  margin-top: 2px;
 }
 
 /* ================= 区块标题 ================= */

@@ -1,7 +1,11 @@
 import React, { Suspense, useEffect } from 'react';
 import { useParams, useSearchParams, Link, Navigate } from 'react-router-dom';
-import { ArrowLeft, Info, Loader2 } from 'lucide-react';
-import { getChapterById } from '../core/registry';
+import { ArrowLeft, ArrowRight, Info, Loader2 } from 'lucide-react';
+import { CHAPTER_REGISTRY, chapterPath, getChapterById } from '../core/registry';
+
+const courseEntries = CHAPTER_REGISTRY.flatMap((chapter) =>
+  chapter.entries.map((entry) => ({ chapter, entry })),
+);
 
 export const ChapterPage: React.FC = () => {
   const { chapterId } = useParams<{ chapterId: string }>();
@@ -19,6 +23,13 @@ export const ChapterPage: React.FC = () => {
   const entryParam = searchParams.get('entry');
   const activeEntry = chapter.entries.find((entry) => entry.entryId === entryParam) ?? chapter.entries[0];
   const ActiveComponent = activeEntry.component;
+  const activeIndex = courseEntries.findIndex(({ chapter: owner, entry }) =>
+    owner.id === chapter.id && entry.entryId === activeEntry.entryId,
+  );
+  const neighbors = [
+    { destination: courseEntries[activeIndex - 1], label: '上一节', Icon: ArrowLeft, rel: 'prev' },
+    { destination: courseEntries[activeIndex + 1], label: '下一节', Icon: ArrowRight, rel: 'next' },
+  ];
 
   return (
     <div className="space-y-4">
@@ -123,6 +134,32 @@ export const ChapterPage: React.FC = () => {
       >
         <ActiveComponent key={`${chapter.id}:${activeEntry.entryId}`} initialView={activeEntry.initialView} focusMode={activeEntry.focusMode} />
       </Suspense>
+
+      <nav aria-label="实验章节导航" className="grid grid-cols-2 gap-3">
+        {neighbors.map(({ destination, label, Icon, rel }) => {
+          if (!destination) return null;
+          const next = rel === 'next';
+
+          return (
+            <Link
+              key={rel}
+              to={chapterPath(destination.chapter.id, destination.entry.entryId)}
+              rel={rel}
+              className={`spectral-card flex min-w-0 items-center gap-2 px-3 py-3 no-underline hover:border-indigo-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600 sm:gap-3 sm:px-4 ${next ? 'col-start-2 flex-row-reverse text-right' : 'col-start-1'}`}
+            >
+              <Icon aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--accent-primary)]" />
+              <span className="min-w-0">
+                <span className="block text-xs font-semibold text-[var(--accent-primary)]">
+                  {label}{destination.chapter.id !== chapter.id && ` · ${destination.chapter.code}`}
+                </span>
+                <span className="block break-words text-sm font-semibold text-[var(--text-primary)]">
+                  {destination.entry.title}
+                </span>
+              </span>
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 };

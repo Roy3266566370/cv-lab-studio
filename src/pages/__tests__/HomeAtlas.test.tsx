@@ -19,6 +19,8 @@ vi.mock('../home/canvasUtils', async (importOriginal) => ({
 function mockLabEnvironment() {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   vi.stubGlobal('ImageData', class {
     width: number;
@@ -103,6 +105,56 @@ describe('课件章节导航', () => {
     expect(screen.queryByRole('button', { name: 'Viola-Jones 人脸检测' })).toBeNull();
     expect(screen.getByText('STEP 1/4')).toBeTruthy();
     expect(screen.getByText('合影灰度化：')).toBeTruthy();
+  });
+
+  it.each([
+    ['ch4-segmentation', [
+      'Canny 5 步边缘解剖', 'Mean Shift 核密度漂移', 'SLIC 超像素贴合迭代', '转置卷积与 FCN 跳跃连接',
+    ]],
+    ['ch5-detection', [
+      'Viola–Jones 积分图与级联', 'HOG + SVM 车辆滑窗检测', 'Faster R-CNN 两阶段检测',
+      'Mask R-CNN 实例分割', 'YOLOv1 网格解码解剖台（选做）', 'YOLOv3 特征网格与实时 NMS',
+    ]],
+  ])('%s 按讲解顺序排列实验，并默认打开第一节', async (chapter, titles) => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', `/#/chapter/${chapter}`);
+    render(<App />);
+
+    const tabs = within(await screen.findByRole('tablist', { name: '实验算法切换' }));
+    expect(tabs.getAllByRole('tab').map((tab) => tab.getAttribute('title'))).toEqual(titles);
+    expect(tabs.getByRole('tab', { selected: true }).getAttribute('title')).toBe(titles[0]);
+  });
+
+  it('从页底跨章前进和返回，章内也能继续切换实验', async () => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#/chapter/ch2-basics?entry=sift-stitch');
+    render(<App />);
+
+    const navigation = () => within(screen.getByRole('navigation', { name: '实验章节导航' }));
+    await screen.findByRole('heading', { name: '基础知识与特征拼接', level: 1 });
+    fireEvent.click(navigation().getByRole('link', { name: /下一节.*CH3.*BoVW/ }));
+    expect(window.location.hash).toBe('#/chapter/ch3-classification?entry=bovw-svm');
+    expect(screen.getByRole('tab', { name: /BoVW 视觉词袋/, selected: true })).toBeTruthy();
+
+    fireEvent.click(navigation().getByRole('link', { name: /下一节.*LeNet-5/ }));
+    expect(window.location.hash).toBe('#/chapter/ch3-classification?entry=lenet-studio');
+    fireEvent.click(navigation().getByRole('link', { name: /上一节.*BoVW/ }));
+    fireEvent.click(navigation().getByRole('link', { name: /上一节.*CH2.*全景图像拼接/ }));
+    expect(window.location.hash).toBe('#/chapter/ch2-basics?entry=sift-stitch');
+    expect(screen.getByRole('tab', { name: /全景拼接/, selected: true })).toBeTruthy();
+  });
+
+  it.each([
+    ['ch2-basics', /下一节.*仿射变换/, /上一节/],
+    ['ch8-action?entry=live-action', /上一节.*I3D/, /下一节/],
+  ])('%s 只提供课程顺序内有效的页底链接', async (page, available, unavailable) => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', `/#/chapter/${page}`);
+    render(<App />);
+
+    const navigation = within(await screen.findByRole('navigation', { name: '实验章节导航' }));
+    expect(navigation.getByRole('link', { name: available })).toBeTruthy();
+    expect(navigation.queryByRole('link', { name: unavailable })).toBeNull();
   });
 
   it.each([

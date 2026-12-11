@@ -346,17 +346,17 @@ export const CHAPTER_REGISTRY: ChapterSpec[] = [
   {
     id: 'ch4-segmentation', code: 'CH4', chapterLabel: '第 4 章', title: '图像语义分割', shortTitle: '语义分割',
     accent: '#A855F7', engineSummary: 'L1 + L3',
-    description: '比较密度聚类、超像素和边缘提取，再观察 FCN 如何恢复像素级语义掩码。',
-    tags: ['Mean Shift', 'SLIC', 'Canny', 'FCN'],
+    description: '先用 Canny 找边缘，再比较 Mean Shift 密度聚类和 SLIC 超像素，最后观察 FCN 如何恢复像素级语义掩码。',
+    tags: ['Canny', 'Mean Shift', 'SLIC', 'FCN'],
     entries: [
+      entry('canny-edge', 'canny-slic', 'Canny 5 步边缘解剖', {
+        focusMode: 'canny', initialView: 'canny',
+        subtitle: '观察平滑、梯度与非极大值抑制，调节双阈值追踪弱边缘。', tags: ['Sobel', 'NMS', '滞后连接'],
+      }),
       entry('mean-shift', 'mean-shift', 'Mean Shift 核密度漂移'),
       entry('slic-superpixel', 'canny-slic', 'SLIC 超像素贴合迭代', {
         focusMode: 'slic', initialView: 'slic',
         subtitle: '调节紧致度和超像素数量，逐轮观察局部分配与质心更新。', tags: ['5D 距离', '迭代聚类', '超像素'],
-      }),
-      entry('canny-edge', 'canny-slic', 'Canny 5 步边缘解剖', {
-        focusMode: 'canny', initialView: 'canny',
-        subtitle: '观察平滑、梯度与非极大值抑制，调节双阈值追踪弱边缘。', tags: ['Sobel', 'NMS', '滞后连接'],
       }),
       entry('deconv-fcn', 'deconv-fcn', '转置卷积与 FCN 跳跃连接'),
     ],
@@ -364,8 +364,8 @@ export const CHAPTER_REGISTRY: ChapterSpec[] = [
   {
     id: 'ch5-detection', code: 'CH5', chapterLabel: '第 5 章', title: '目标检测演进', shortTitle: '目标检测',
     accent: '#F59E0B', engineSummary: 'L1 + L3',
-    description: '从积分图级联与滑窗检测到 YOLO 和 R-CNN，沿着候选框生成、筛选、精修观察检测结果。',
-    tags: ['Viola–Jones', 'HOG + SVM', 'YOLO', 'R-CNN'],
+    description: '从积分图级联与滑窗检测入手，先看 R-CNN 如何生成和精修候选框，再看 YOLO 如何直接预测目标框。',
+    tags: ['Viola–Jones', 'HOG + SVM', 'R-CNN', 'YOLO'],
     entries: [
       entry('viola-jones', 'classic-detect', 'Viola–Jones 积分图与级联', {
         tabTitle: 'Viola–Jones', initialView: 'vj', focusMode: 'vj',
@@ -375,8 +375,6 @@ export const CHAPTER_REGISTRY: ChapterSpec[] = [
         tabTitle: 'HOG + SVM', focusMode: 'hog-vehicle', initialView: 'hog-windows',
         subtitle: '查看多尺度滑窗的车辆命中框，并调节热力图阈值观察响应合并。', tags: ['HOG', '线性 SVM', '多尺度滑窗'],
       }),
-      entry('yolov1-decode', 'yolov1-decode', 'YOLOv1 网格解码解剖台（选做）', { tabTitle: 'YOLOv1（选做）' }),
-      entry('yolov3-nms', 'yolo-nms', 'YOLOv3 特征网格与实时 NMS', { tabTitle: 'YOLOv3' }),
       entry('faster-rcnn', 'rcnn-family', 'Faster R-CNN 两阶段检测', {
         tabTitle: 'Faster R-CNN', focusMode: 'faster', initialView: 'faster',
         subtitle: '查看 RPN 候选框、RoI 特征采样与精修后的检测框。', tags: ['FPN', 'RPN', 'RoI 精修'],
@@ -385,6 +383,8 @@ export const CHAPTER_REGISTRY: ChapterSpec[] = [
         tabTitle: 'Mask R-CNN', focusMode: 'mask', initialView: 'mask',
         subtitle: '切换检测框和实例掩码，观察同一场景中各目标的像素区域。', tags: ['RoI Align', 'Mask Head', '实例掩码'],
       }),
+      entry('yolov1-decode', 'yolov1-decode', 'YOLOv1 网格解码解剖台（选做）', { tabTitle: 'YOLOv1（选做）' }),
+      entry('yolov3-nms', 'yolo-nms', 'YOLOv3 特征网格与实时 NMS', { tabTitle: 'YOLOv3' }),
     ],
   },
   {

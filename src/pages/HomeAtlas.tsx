@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Cpu, Layers, Palette, Sparkles } from 'lucide-react';
-import { CHAPTER_REGISTRY, TOTAL_CHAPTER_ENTRIES } from '../core/registry';
+import { CHAPTER_REGISTRY } from '../core/registry';
 import { HeroConstellationCanvas } from '../components/layout/PrismBackdrop';
 import { ChapterCard } from './home/ChapterCard';
 import { KnowledgeAtlas } from './home/KnowledgeAtlas';
@@ -16,29 +16,6 @@ const SEMANTIC_SWATCHES = [
   { label: '锚框 / 候选', hex: '#D97706', note: 'Anchor · 候选框' },
   { label: '掩码 / 关键点', hex: '#7C3AED', note: '分割掩码 · 关键点' },
 ];
-
-/** 数字滚动计数 */
-const CountUp: React.FC<{ value: number }> = ({ value }) => {
-  const [display, setDisplay] = useState(value);
-
-  useEffect(() => {
-    let cur = 0;
-    let rafId = 0;
-    const tick = () => {
-      cur += Math.max(1, Math.ceil((value - cur) / 6));
-      if (cur >= value) {
-        setDisplay(value);
-        return;
-      }
-      setDisplay(cur);
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [value]);
-
-  return <>{display}</>;
-};
 
 export const HomeAtlas: React.FC = () => {
   const [legendOpen, setLegendOpen] = useState(false);
@@ -112,27 +89,6 @@ export const HomeAtlas: React.FC = () => {
                 <i />
                 摄像头实时体验
               </span>
-            </div>
-
-            <div className="ha-hero-stats">
-              <div className="ha-stat">
-                <div className="ha-stat-val mono">
-                  <CountUp value={TOTAL_CHAPTER_ENTRIES} />
-                </div>
-                <div className="ha-stat-label">算法解剖入口</div>
-              </div>
-              <div className="ha-stat">
-                <div className="ha-stat-val mono">
-                  <CountUp value={CHAPTER_REGISTRY.length + 1} />
-                </div>
-                <div className="ha-stat-label">课程章节与专题</div>
-              </div>
-              <div className="ha-stat">
-                <div className="ha-stat-val mono">
-                  <CountUp value={7} />
-                </div>
-                <div className="ha-stat-label">次上机真实实验</div>
-              </div>
             </div>
           </div>
         </div>
