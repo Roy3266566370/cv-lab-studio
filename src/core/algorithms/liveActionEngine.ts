@@ -62,6 +62,10 @@ export const POSE_IDX = {
   rightElbow: 14,
   leftWrist: 15,
   rightWrist: 16,
+  leftPinky: 17,
+  rightPinky: 18,
+  leftIndex: 19,
+  rightIndex: 20,
   leftHip: 23,
   rightHip: 24,
   leftKnee: 25,
@@ -694,8 +698,6 @@ interface HistoryFrame {
   rawAction: ActionClass;
   scores: Record<ActionClass, number>;
   reason: string;
-  leftWristX: number;
-  rightWristX: number;
   leftWristY: number;
   rightWristY: number;
   hipCenterY: number;
@@ -705,7 +707,55 @@ interface HistoryFrame {
 
 const WINDOW_SIZE = 24;
 const VOTE_FRAMES = 12;
-const WAVE_LOOKBACK = 18;
+interface WaveSample {
+  timeMs: number;
+  side: 'left' | 'right';
+  wrist: number;
+  finger?: number;
+  palmTilt?: number;
+  anchorIsNose: boolean;
+}
+
+interface WaveInput {
+  raw: PoseLandmark2D[];
+  timeMs: number;
+  minVisibility?: number;
+}
+
+const WAVE_WINDOW_MS = 1100;
+
+function inView(p: PoseLandmark2D | undefined, threshold: number): p is PoseLandmark2D {
+  return !!p && (p.visibility ?? 1) >= threshold &&
+    p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+}
+
+function canShowStanding(g: PoseGeometry): boolean {
+  return g.valid && (g.leftLegValidForSquat || g.rightLegValidForSquat);
+}
+
+// 三点中值滤除单帧跳点，要求同一转折点前后都有足够大的反向位移。
+function swingAmplitude(xs: number[]): number {
+  if (xs.length < 6) return 0;
+  const smooth = xs.slice(1, -1).map((x, i) => [xs[i], x, xs[i + 2]].sort((a, b) => a - b)[1]);
+  const lows = smooth.slice();
+  const highs = smooth.slice();
+  for (let i = smooth.length - 2; i >= 0; i--) {
+    lows[i] = Math.min(smooth[i], lows[i + 1]);
+    highs[i] = Math.max(smooth[i], highs[i + 1]);
+  }
+  let low = smooth[0];
+  let high = low;
+  let amplitude = 0;
+  for (let i = 1; i < smooth.length - 1; i++) {
+    const x = smooth[i];
+    const peak = x - Math.max(low, lows[i + 1]);
+    const trough = Math.min(high, highs[i + 1]) - x;
+    amplitude = Math.max(amplitude, peak, trough);
+    low = Math.min(low, x);
+    high = Math.max(high, x);
+  }
+  return amplitude;
+}
 const JUMP_LOOKBACK = 16;
 
 function clamp01(v: number): number {
@@ -717,6 +767,7 @@ function clamp01(v: number): number {
  */
 export class OnlineActionRecognizer {
   private history: HistoryFrame[] = [];
+  private waveSamples: WaveSample[] = [];
   private counters: ActionCounters = { squat: 0, handsUp: 0, wave: 0 };
 
   // 滞后计数器状态机
@@ -725,15 +776,22 @@ export class OnlineActionRecognizer {
   private handsUpStreak = 0;
   private handsUpArmed = false;
   private waveStreak = 0;
-  private waveCooldown = 0;
 
   /**
    * 输入一帧（建议使用卡尔曼平滑后的）33 点关键点，输出动作判定与计数。
    * @param jitterReductionPct 卡尔曼抖动降幅（由去抖器提供，仅透传）
    */
-  update(landmarks: PoseLandmark2D[], jitterReductionPct = 0): ActionFrameResult {
+  update(landmarks: PoseLandmark2D[], jitterReductionPct = 0, waveInput?: WaveInput): ActionFrameResult {
     const g = extractPoseGeometry(landmarks);
-    const rawScores = this.scoreFrame(g);
+    const input = waveInput ?? {
+      raw: landmarks,
+      timeMs: (this.waveSamples.at(-1)?.timeMs ?? 0) + 1000 / 30,
+    };
+    const waveScore = this.scoreWaving(input);
+    const bothWristsVisible = [POSE_IDX.leftWrist, POSE_IDX.rightWrist].every(
+      (idx) => inView(input.raw[idx], input.minVisibility ?? 0.5),
+    );
+    const rawScores = this.scoreFrame(g, waveScore, bothWristsVisible);
 
     // 归一化为 7 类置信度分布
     const sum = ACTION_CLASSES.reduce((acc, k) => acc + rawScores[k], 0);
@@ -747,7 +805,7 @@ export class OnlineActionRecognizer {
         best = k;
       }
     }
-    const rawAction = g.valid ? best : 'standing';
+    const rawAction = best;
     const rawReason = this.buildReason(rawAction, g);
 
     // 写入历史滑窗
@@ -755,8 +813,6 @@ export class OnlineActionRecognizer {
       rawAction,
       scores,
       reason: rawReason,
-      leftWristX: g.leftWristX,
-      rightWristX: g.rightWristX,
       leftWristY: g.leftWristY,
       rightWristY: g.rightWristY,
       hipCenterY: g.hipCenterY,
@@ -805,7 +861,8 @@ export class OnlineActionRecognizer {
     return {
       rawAction,
       smoothedAction,
-      labelCn: ACTION_LABEL_CN[smoothedAction],
+      labelCn: smoothedAction === 'standing' && !canShowStanding(g)
+        ? '未识别到动作' : ACTION_LABEL_CN[smoothedAction],
       confidence,
       scores,
       smoothedScores,
@@ -826,13 +883,13 @@ export class OnlineActionRecognizer {
   /** 清空滑窗与全部计数器 */
   reset(): void {
     this.history = [];
+    this.waveSamples = [];
     this.counters = { squat: 0, handsUp: 0, wave: 0 };
     this.squatStreak = 0;
     this.squatArmed = false;
     this.handsUpStreak = 0;
     this.handsUpArmed = false;
     this.waveStreak = 0;
-    this.waveCooldown = 0;
   }
 
   /** 仅重置动作计数器（保留滑窗，避免切换输入源后计数突跳） */
@@ -843,13 +900,12 @@ export class OnlineActionRecognizer {
     this.handsUpStreak = 0;
     this.handsUpArmed = false;
     this.waveStreak = 0;
-    this.waveCooldown = 0;
   }
 
   // -------------------------------------------------------------------
   // 7 类白盒打分规则
   // -------------------------------------------------------------------
-  private scoreFrame(g: PoseGeometry): Record<ActionClass, number> {
+  private scoreFrame(g: PoseGeometry, waveScore: number, bothWristsVisible: boolean): Record<ActionClass, number> {
     const baseline = 0.02;
     const raw: Record<ActionClass, number> = {
       hands_up: baseline,
@@ -860,18 +916,15 @@ export class OnlineActionRecognizer {
       jumping_jack: baseline,
       standing: 0,
     };
-    if (!g.valid) {
-      raw.standing = 0.35;
-      return raw;
-    }
-
+    raw.waving = Math.max(baseline, waveScore);
     const ts = g.torsoScale;
-    raw.hands_up = Math.max(baseline, this.scoreHandsUp(g, ts));
-    raw.waving = Math.max(baseline, this.scoreWaving(g, ts));
-    raw.t_pose = Math.max(baseline, this.scoreTPose(g, ts));
-    raw.archery = Math.max(baseline, this.scoreArchery(g, ts));
-    raw.squat = Math.max(baseline, this.scoreSquat(g));
-    raw.jumping_jack = Math.max(baseline, this.scoreJumpingJack(ts));
+    if (g.valid && bothWristsVisible) {
+      raw.hands_up = Math.max(baseline, this.scoreHandsUp(g, ts));
+      raw.t_pose = Math.max(baseline, this.scoreTPose(g, ts));
+      raw.archery = Math.max(baseline, this.scoreArchery(g, ts));
+      raw.jumping_jack = Math.max(baseline, this.scoreJumpingJack(ts));
+    }
+    if (g.valid) raw.squat = Math.max(baseline, this.scoreSquat(g));
 
     // 站立作为「均未触发」时的稳态兜底，强度随最强动作置信度反比衰减
     const maxOther = Math.max(
@@ -897,36 +950,63 @@ export class OnlineActionRecognizer {
     return 0.72 + 0.28 * sat;
   }
 
-  /** 挥手：单侧手腕高于同侧肩部，近 18 帧横向位移范围大且速度符号反转 ≥ 2 次 */
-  private scoreWaving(g: PoseGeometry, ts: number): number {
-    const raiseMargin = 0.05 * ts;
-    const leftRaised = g.leftWristAboveShoulder > raiseMargin;
-    const rightRaised = g.rightWristAboveShoulder > raiseMargin;
-    // 必须「仅单侧高举」
-    if (leftRaised === rightRaised) return 0;
-
-    const side: 'left' | 'right' = leftRaised ? 'left' : 'right';
-    const slice = this.history.slice(-WAVE_LOOKBACK);
-    if (slice.length < 6) return 0;
-
-    const xs = slice.map((h) => (side === 'left' ? h.leftWristX : h.rightWristX));
-    const range = Math.max(...xs) - Math.min(...xs);
-    if (range <= 0.22 * ts) return 0;
-
-    let reversals = 0;
-    let prevSign = 0;
-    for (let i = 1; i < xs.length; i++) {
-      const dx = xs[i] - xs[i - 1];
-      const sign = Math.abs(dx) < 1e-9 ? 0 : Math.sign(dx);
-      if (sign !== 0) {
-        if (prevSign !== 0 && sign !== prevSign) reversals++;
-        prevSign = sign;
-      }
+  /** 用原始手部轨迹保留快速换向，横向距离按肩宽归一化，适应半身和宽屏画面。 */
+  private scoreWaving({ raw, timeMs, minVisibility = 0.5 }: WaveInput): number {
+    const visible = (p?: PoseLandmark2D): p is PoseLandmark2D => inView(p, minVisibility);
+    const left = raw[POSE_IDX.leftShoulder];
+    const right = raw[POSE_IDX.rightShoulder];
+    const width = visible(left) && visible(right) ? Math.abs(left.x - right.x) : 0;
+    const previous = this.waveSamples.at(-1);
+    if (previous && (timeMs <= previous.timeMs || timeMs - previous.timeMs > 250)) {
+      this.waveSamples = [];
     }
-    if (reversals < 2) return 0;
+    // 近景肩部常被裁切，限制肩宽阈值并保留单侧观测。
+    const scale = width >= 0.04 ? Math.min(width, 0.36) : 0.32;
+    const nose = raw[POSE_IDX.nose];
+    const raised = (wrist: PoseLandmark2D, shoulder: PoseLandmark2D) =>
+      visible(wrist) && (visible(shoulder)
+        ? wrist.y <= shoulder.y + 0.2 * scale
+        : visible(nose) && wrist.y <= nose.y + 0.08);
 
-    const sat = clamp01((range / ts - 0.22) / 0.4);
-    return 0.7 + 0.3 * sat;
+    const lw = raw[POSE_IDX.leftWrist];
+    const rw = raw[POSE_IDX.rightWrist];
+    const leftRaised = raised(lw, left);
+    const rightRaised = raised(rw, right);
+    if (leftRaised === rightRaised) {
+      // 短暂遮挡可保留轨迹，明确放下手或双手举起时立即结束。
+      if (visible(lw) && visible(rw)) this.waveSamples = [];
+      return 0;
+    }
+
+    const side = leftRaised ? 'left' : 'right';
+    const shoulder = leftRaised ? left : right;
+    const wrist = leftRaised ? lw : rw;
+    const finger = raw[leftRaised ? POSE_IDX.leftIndex : POSE_IDX.rightIndex];
+    const pinky = raw[leftRaised ? POSE_IDX.leftPinky : POSE_IDX.rightPinky];
+    // 以腕到食指、小指中点的方向衡量转腕，身体平移不改变该方向。
+    let palmTilt: number | undefined;
+    if (visible(finger) && visible(pinky)) {
+      const dx = (finger.x + pinky.x) / 2 - wrist.x;
+      const dy = wrist.y - (finger.y + pinky.y) / 2;
+      if (dy > 0.035) palmTilt = Math.atan2(dx, dy);
+    }
+    const anchor = visible(shoulder) ? shoulder : nose;
+    if (previous?.side !== side || previous.anchorIsNose !== (anchor === nose)) this.waveSamples = [];
+    const relativeX = (p: PoseLandmark2D) => p.x - anchor.x;
+    this.waveSamples.push({
+      timeMs, side, wrist: relativeX(wrist), palmTilt, anchorIsNose: anchor === nose,
+      finger: visible(finger) && finger.y < wrist.y ? relativeX(finger) : undefined,
+    });
+    this.waveSamples = this.waveSamples.filter((sample) => timeMs - sample.timeMs <= WAVE_WINDOW_MS);
+    const wristSwing = swingAmplitude(this.waveSamples.map((sample) => sample.wrist));
+    const fingerSwing = swingAmplitude(this.waveSamples.flatMap((sample) =>
+      sample.finger === undefined ? [] : [sample.finger],
+    ));
+    const tiltSwing = swingAmplitude(this.waveSamples.flatMap((sample) =>
+      sample.palmTilt === undefined ? [] : [sample.palmTilt],
+    ));
+    const strength = Math.max(wristSwing / (0.18 * scale), fingerSwing / (0.25 * scale), tiltSwing / 0.32);
+    return strength >= 1 ? 0.75 + 0.25 * clamp01(strength - 1) : 0;
   }
 
   /** 双臂平举：双肘角 ≥ 145°、双腕与双肩纵坐标差小、双腕水平距离 > 2.2×肩宽 */
@@ -1130,14 +1210,10 @@ export class OnlineActionRecognizer {
       this.handsUpArmed = false;
     }
 
-    // 挥手：进入挥手态持续 ≥ 6 帧自动 +1，带 15 帧冷却
-    if (this.waveCooldown > 0) this.waveCooldown--;
+    // 连续挥手只计一次，避免高帧率下同一段轨迹反复计数。
     if (rawAction === 'waving') {
       this.waveStreak++;
-      if (this.waveStreak >= 6 && this.waveCooldown === 0) {
-        this.counters.wave++;
-        this.waveCooldown = 15;
-      }
+      if (this.waveStreak === 6) this.counters.wave++;
     } else {
       this.waveStreak = 0;
     }
@@ -1148,15 +1224,15 @@ export class OnlineActionRecognizer {
   // -------------------------------------------------------------------
   private buildReason(rawAction: ActionClass, g: PoseGeometry): string {
     const fmt = (v: number) => Math.round(v).toString();
-    if (!g.valid) {
-      return '未检测到完整人体关键点（躯干与四肢需入镜），暂按自然站立处理';
+    if (rawAction === 'standing' && !canShowStanding(g)) {
+      return '关键点不足以判断坐姿或站姿。挥手时保持手腕和手掌入镜，左右来回摆动。';
     }
     const ts = g.torsoScale;
     switch (rawAction) {
       case 'hands_up':
         return `双腕高于鼻尖 ${(Math.min(g.leftWristAboveNose, g.rightWristAboveNose) / ts).toFixed(2)}×躯干尺度，且均高出同侧肩部 → 举双手`;
       case 'waving':
-        return `单侧手腕高出同侧肩 ${(Math.max(g.leftWristAboveShoulder, g.rightWristAboveShoulder) / ts).toFixed(2)}×躯干尺度，近 ${WAVE_LOOKBACK} 帧横向摆动且速度多次反向 → 挥手打招呼`;
+        return `近 ${WAVE_WINDOW_MS / 1000} 秒内，单手抬至肩部附近或更高，手腕、食指左右往返或手掌左右摆动 → 挥手打招呼`;
       case 't_pose':
         return `左肘 ${fmt(g.leftElbowDeg)}° / 右肘 ${fmt(g.rightElbowDeg)}°，双腕展开 ${(g.wristSpanX / g.shoulderWidth).toFixed(1)}×肩宽 → 双臂平举`;
       case 'archery': {

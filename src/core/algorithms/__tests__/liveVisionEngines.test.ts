@@ -291,6 +291,72 @@ describe('OnlineActionRecognizer 在线动作识别', () => {
     expect(res.counters.squat).toBe(1);
   });
 
+  it.each(['left', 'right'] as const)('摄像头去抖开启时识别肩高附近的小幅挥手 %s', (side) => {
+    const rec = new OnlineActionRecognizer();
+    const smoother = new OnlinePoseKalmanSmoother();
+    const run = (frame: number) => {
+      const raw = basePose();
+      if (frame >= 15 && frame < 50) {
+        const wrist = raw[POSE_IDX[`${side}Wrist`]];
+        wrist.x += 0.025 * Math.sin((frame - 15) * Math.PI / 12);
+        wrist.y = 0.31;
+      }
+      const pose = smoother.update(raw, {
+        enabled: true, processNoiseQ: 1e-6, measurementNoiseR: 1e-4, minVisibility: 0.5,
+      });
+      return rec.update(pose.points, pose.jitterReductionPct, { raw, timeMs: frame * 1000 / 30 });
+    };
+    const results = Array.from({ length: 70 }, (_, i) => run(i));
+    expect(results[45].smoothedAction).toBe('waving');
+    expect(results[49].counters.wave).toBe(1);
+    expect(results[69].smoothedAction).toBe('standing');
+  });
+
+  it.each([0.2, 0.95])('近景坐姿只转动手掌，另一侧肩可见度为 %s', (visibility) => {
+    const rec = new OnlineActionRecognizer();
+    const pose = basePose();
+    for (const p of pose) p.visibility = 0.1;
+    pose[0] = { x: 0.35, y: 0.87, visibility: 1 };
+    pose[11] = { x: 0.08, y: 0.99, visibility };
+    pose[12] = { x: 0.66, y: 0.93, visibility: 0.95 };
+    pose[16] = { x: 0.76, y: 0.74, visibility: 0.95 };
+    const frames = Array.from({ length: 90 }, (_, i) => {
+      const tilt = i < 25 ? 0 : 0.037 * Math.sin((i - 25) * Math.PI / 20);
+      pose[18] = { x: 0.73 + tilt, y: 0.61, visibility: 0.92 };
+      pose[20] = { x: 0.69 + tilt, y: 0.56, visibility: 0.93 };
+      return rec.update(pose, 0, { raw: pose, timeMs: i * 1000 / 74 });
+    });
+    expect(frames[80].smoothedAction).toBe('waving');
+    expect(frames[89].counters.wave).toBe(1);
+    expect(frames[24].labelCn).toBe('未识别到动作');
+    expect(frames[24].reason).not.toContain('站立');
+  });
+
+  it('手腕基本不动时可通过食指摆动识别挥手', () => {
+    const rec = new OnlineActionRecognizer();
+    for (let i = 0; i < 30; i++) {
+      const pose = wavingPose(0);
+      pose[20] = { x: 0.62 + 0.035 * Math.sin(i * Math.PI / 6), y: 0.08, visibility: 0.9 };
+      const result = rec.update(pose);
+      if (i === 29) expect(result.smoothedAction).toBe('waving');
+    }
+  });
+
+  it('静态举手、整体平移、微抖和低可见度摆动均不计为挥手', () => {
+    const rec = new OnlineActionRecognizer();
+    for (let i = 0; i < 60; i++) {
+      const pose = wavingPose(0);
+      const dx = Math.sin(i * Math.PI / 4);
+      if (i >= 15) for (const point of pose) point.x += dx * 0.07;
+      pose[16].x += i === 24 ? 0.09 : 0.003 * dx;
+      if (i >= 40) {
+        pose[16].visibility = 0.1;
+        pose[16].x += dx * 0.08;
+      }
+      expect(rec.update(pose).rawAction).not.toBe('waving');
+    }
+  });
+
   it('准确识别挥手 waving（手腕横向周期摆动）', () => {
     const rec = new OnlineActionRecognizer();
     let res = rec.update(wavingPose(0));

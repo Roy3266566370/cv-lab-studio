@@ -839,7 +839,9 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
           measurementNoiseR: rRef.current,
           minVisibility: minVisRef.current,
         });
-        const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct);
+        const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct, {
+          raw, timeMs: video.currentTime * 1000, minVisibility: minVisRef.current,
+        });
         setActionResult(result);
         setJitterPct(smoothed.jitterReductionPct);
         setRawJitterRms(smoothed.rawJitterRms);
@@ -2120,7 +2122,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                                 color: win ? 'var(--accent-primary)' : 'var(--text-secondary)',
                               }}
                             >
-                              {ACTION_LABEL_CN[k]}
+                              {k === 'standing' ? '站立或未识别到动作' : ACTION_LABEL_CN[k]}
                             </span>
                             <span className="mono font-bold">{(v * 100).toFixed(1)}%</span>
                           </div>
@@ -2384,7 +2386,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                           <b>举双手</b>：双腕明显高于鼻尖并高出同侧肩部，保持 4 帧后放下即自动 +1 计数。
                         </li>
                         <li>
-                          <b>挥手打招呼</b>：仅单侧手腕高举并左右摆动，横向位移需超过 0.22×躯干尺度且速度多次反向。
+                          <b>挥手打招呼</b>：坐着也可以挥手。单手抬到肩膀或脸旁，让手腕和手指留在画面内，左右来回摆动手掌。
                         </li>
                         <li>
                           <b>双臂平举 (T-Pose)</b>：双肘伸直 ≥145°、双腕与肩同高、展开超过 2.2×肩宽。

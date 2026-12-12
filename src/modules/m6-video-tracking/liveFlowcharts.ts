@@ -189,7 +189,7 @@ export const LIVE_ACTION_FLOWCHART = defineFlowchart({
         sublabel: "逐帧几何规则",
         inputSpec: "归一化几何与短时运动历史",
         outputSpec: "逐帧动作分数与瞬时标签",
-        explanation: "举手、挥手、T 姿态、射箭、深蹲、开合跳由各自规则打分。未明显触发时以站立作为兜底。",
+        explanation: "举手、挥手、T 姿态、射箭、深蹲、开合跳由各自规则打分。未触发动作且腿部不可见时，显示未识别到动作。",
         formulaText: "pₖ = sₖ / Σⱼsⱼ",
         code: {
           python: [
