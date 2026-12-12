@@ -1,3 +1,4 @@
+import { useLabImage, useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -11,8 +12,6 @@ import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import { computeIoUBreakdownXyxy, runGreedyNms, runGreedyNmsTrace } from '../../core/algorithms/detection';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
-  loadJsonAsset,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, NormalizedDetection, PipelineStep } from '../../core/types';
 
@@ -112,14 +111,8 @@ export const YoloLab: React.FC<AlgorithmLabProps> = ({ initialView }) => {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<YoloAsset>('data/m4-detection/yolov3.json')
-      .then((data) => {
-        setAsset(data);
-        loadImageAsImageData(data.imageUrl, 720).then(setImgData);
-      })
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<YoloAsset>('data/m4-detection/yolov3.json', setAsset);
+  const imageNotice = useLabImage(asset?.imageUrl, 720, setImgData);
 
   const effectiveConfThresh = step === 2 ? 0.18 : confThresh;
   const allDetections = useMemo(() => asset?.detections ?? [], [asset]);
@@ -316,7 +309,7 @@ export const YoloLab: React.FC<AlgorithmLabProps> = ({ initialView }) => {
     const h = imgData.height;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.putImageData(imgData, 0, 0);
@@ -699,6 +692,7 @@ export const YoloLab: React.FC<AlgorithmLabProps> = ({ initialView }) => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{imageNotice}{assetNotice}</>}
       title="单阶段检测解剖：YOLOv3 网格与实时 NMS"
       subtitle="基于上机 5 真实城市交通检测产物 (traffic.jpeg)，悬停网格探查类别响应并实时运行贪心非极大值抑制"
       engine="L1+L3"

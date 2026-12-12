@@ -1,3 +1,4 @@
+import { useLabImage, useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { UserCheck, UserX } from 'lucide-react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
@@ -10,8 +11,6 @@ import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar'
 import { MatrixHeatmap } from '../../components/charts/MatrixHeatmap';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
-  loadJsonAsset,
   resolveAssetUrl,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
@@ -254,23 +253,19 @@ export const FaceRecognitionLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   const embCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const sysCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<FaceRecognitionAsset>('data/m5-face/face_recognition.json')
-      .then((data) => {
-        setAsset(data);
-        setTau(data.defaultThreshold ?? 0.95);
-        loadImageAsImageData('data/m5-face/group_clean.jpg', 540).then(setGroupImg);
-        // 默认选中合影中与底库匹配的 Anthony Hopkins 人脸
-        const groupMatchIdx = data.faces.findIndex(
-          (f, idx) => idx >= 2 && f.distToRef < (data.defaultThreshold ?? 0.95),
-        );
-        if (groupMatchIdx >= 0) {
-          setSelectedFaceIdx(groupMatchIdx);
-          setPairCells([0, groupMatchIdx]);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<FaceRecognitionAsset>('data/m5-face/face_recognition.json', (data) => {
+    setAsset(data);
+    setTau(data.defaultThreshold ?? 0.95);
+    // 默认选中合影中与底库匹配的 Anthony Hopkins 人脸
+    const groupMatchIdx = data.faces.findIndex(
+      (f, idx) => idx >= 2 && f.distToRef < (data.defaultThreshold ?? 0.95),
+    );
+    if (groupMatchIdx >= 0) {
+      setSelectedFaceIdx(groupMatchIdx);
+      setPairCells([0, groupMatchIdx]);
+    }
+  });
+  const imageNotice = useLabImage(asset ? 'data/m5-face/group_clean.jpg' : undefined, 540, setGroupImg);
 
   // 播放 5 关键点仿射对齐插值动画
   useEffect(() => {
@@ -296,7 +291,7 @@ export const FaceRecognitionLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     const h = groupImg.height;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.putImageData(groupImg, 0, 0);
@@ -733,6 +728,7 @@ export const FaceRecognitionLab: React.FC<AlgorithmLabProps> = ({ initialView, f
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{imageNotice}{assetNotice}</>}
       title={isRetinaFocus
         ? 'RetinaFace 人脸检测与 5 点相似变换对齐'
         : isFaceNetFocus

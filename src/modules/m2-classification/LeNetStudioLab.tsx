@@ -1,3 +1,4 @@
+import { useLabResource } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Eraser, PenTool } from 'lucide-react';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -21,6 +22,7 @@ import { LENET_FLOWCHART } from './flowcharts';
 interface LeNetMetaAsset {
   ablationSummary: Array<{
     network: string;
+    repeats: string;
     parameters: string;
     test_accuracy_mean: string;
     test_loss_mean: string;
@@ -70,7 +72,7 @@ const STEPS: PipelineStep[] = [
     title: '全连接 Softmax & 加层消融',
     summary: '400 维展平后经 120→84→10 输出类别概率；对比新增 ExtraConv(16,3×3) 后的参数与精度增益',
     formulaTitle: 'Softmax 概率分布与加层改进参数增量',
-    formulaLatex: 'P(y=k|x) = exp(z_k) / Σ_j exp(z_j) ,   ΔParams(3×3×16×16 + 16) = +2,320 (+3.76%)',
+    formulaLatex: 'P(y=k|x) = exp(z_k) / Σ_j exp(z_j) ,   ΔParams = K² · C_in · C_out + C_out',
   },
 ];
 
@@ -291,21 +293,17 @@ export const LeNetStudioLab: React.FC = () => {
   const isDrawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    Promise.all([
-      loadJsonAsset<LeNetWeightsJson>('models/lenet5-weights.json'),
-      loadJsonAsset<LeNetMetaAsset>('data/m2-classify/lenet/lenet_meta.json'),
-    ])
-      .then(([w, m]) => {
-        setWeights(w);
-        setMeta(m);
-        const sample8 = m.mnistSamples.find((s) => s.digit === 8) ?? m.mnistSamples[0];
-        if (sample8) {
-          setActiveGrid28(sample8.pixels28x28);
-          paintGridToPad(sample8.pixels28x28);
-        }
-      })
-      .catch(() => {});
+  const assetNotice = useLabResource('LeNet 权重或实验数据', () => Promise.all([
+    loadJsonAsset<LeNetWeightsJson>('models/lenet5-weights.json'),
+    loadJsonAsset<LeNetMetaAsset>('data/m2-classify/lenet/lenet_meta.json'),
+  ]), ([w, m]) => {
+    setWeights(w);
+    setMeta(m);
+    const sample8 = m.mnistSamples.find((s) => s.digit === 8) ?? m.mnistSamples[0];
+    if (sample8) {
+      setActiveGrid28(sample8.pixels28x28);
+      paintGridToPad(sample8.pixels28x28);
+    }
   }, []);
 
   const paintGridToPad = (grid28: number[][]) => {
@@ -372,9 +370,8 @@ export const LeNetStudioLab: React.FC = () => {
     setActiveGrid28(Array.from({ length: 28 }, () => Array(28).fill(0)));
   };
 
-  const loadPersonalPhoto = async () => {
-    setSelectedPreset('photo');
-    const img = await loadImageAsImageData('data/m2-classify/lenet/handwritten.jpg', 84);
+  const imageNotice = useLabResource('手写照片', selectedPreset === 'photo'
+    ? () => loadImageAsImageData('data/m2-classify/lenet/handwritten.jpg', 84) : null, (img) => {
     // 纸面手写照片为白底黑字，自动检测背景亮度并反相为黑底白字
     const cornerAvg =
       (img.data[0] +
@@ -393,7 +390,7 @@ export const LeNetStudioLab: React.FC = () => {
     const norm28 = normalizeHandwrittenTo28x28(raw);
     setActiveGrid28(norm28);
     paintGridToPad(norm28);
-  };
+  }, [selectedPreset]);
 
   const getPadCoords = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pad = padRef.current!;
@@ -463,6 +460,15 @@ export const LeNetStudioLab: React.FC = () => {
     ? mapFeatureCellToInputReceptiveField(rfSel.layer, rfSel.row, rfSel.col)
     : null;
 
+  const base = meta?.ablationSummary.find(row => row.network === 'LeNet');
+  const extra = meta?.ablationSummary.find(row => row.network === 'LeNet_ExtraConv');
+  const selectedArch = archTab === 'LeNet' ? base : extra;
+  const parameters = (row?: LeNetMetaAsset['ablationSummary'][number]) =>
+    row ? Number(row.parameters).toLocaleString('en-US') : '—';
+  const delta = base && extra ? Number(extra.parameters) - Number(base.parameters) : null;
+  const comparison = base && extra && delta != null
+    ? `加层参数变化 ${delta.toLocaleString('en-US', { signDisplay: 'exceptZero' })}，平均错分样本 ${Number(base.errors_mean).toFixed(1)} → ${Number(extra.errors_mean).toFixed(1)}`
+    : '等待加层实验数据';
   const ablationChartOption = useMemo(() => {
     const hBase = meta?.seed42Histories?.LeNet ?? [];
     const hExtra = meta?.seed42Histories?.LeNet_ExtraConv ?? [];
@@ -472,19 +478,19 @@ export const LeNetStudioLab: React.FC = () => {
       grid: { left: 48, right: 24, top: 32, bottom: 26 },
       xAxis: {
         type: 'category',
-        data: ['Epoch 1', 'Epoch 2', 'Epoch 3', 'Epoch 4', 'Epoch 5'],
+        data: hBase.map(row => `Epoch ${row.epoch}`),
       },
-      yAxis: { type: 'value', name: 'Val Acc (%)', min: 95, max: 99.2 },
+      yAxis: { type: 'value', name: 'Val Acc (%)', scale: true },
       series: [
         {
-          name: '原版 LeNet-5 (61,706 参数)',
+          name: `原版 LeNet-5 (${parameters(base)} 参数)`,
           type: 'line',
           smooth: true,
           data: hBase.map((r) => Number((r.val_accuracy * 100).toFixed(2))),
           itemStyle: { color: '#06B6D4' },
         },
         {
-          name: '加层 LeNet_ExtraConv (64,026 参数)',
+          name: `加层 LeNet_ExtraConv (${parameters(extra)} 参数)`,
           type: 'line',
           smooth: true,
           lineStyle: { width: 3 },
@@ -493,7 +499,7 @@ export const LeNetStudioLab: React.FC = () => {
         },
       ],
     };
-  }, [meta]);
+  }, [meta, base, extra]);
 
   const activeStep = STEPS[step];
   const featureLayer = activeLayerIdx >= 1 && activeLayerIdx <= 4 ? FEATURE_LAYERS[activeLayerIdx - 1] : null;
@@ -512,6 +518,7 @@ export const LeNetStudioLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{assetNotice}{imageNotice}</>}
       title="LeNet-5 手写数字实时白盒推理台"
       subtitle="加载真实训练权重在浏览器端毫秒级执行前向传播，同步透视 Conv1(6) / Conv2(16) 全通道激活热力图与加层消融改进"
       engine="L2"
@@ -562,7 +569,7 @@ export const LeNetStudioLab: React.FC = () => {
           ))}
           <button
             type="button"
-            onClick={loadPersonalPhoto}
+            onClick={() => setSelectedPreset('photo')}
             className="ml-1 cursor-pointer rounded-full border px-2.5 py-1 text-xs font-semibold"
             style={
               selectedPreset === 'photo'
@@ -766,19 +773,22 @@ export const LeNetStudioLab: React.FC = () => {
                     <div className="rounded-lg border border-slate-500/30 p-1.5">
                       <div className="opacity-70">总参数量</div>
                       <div className="font-bold">
-                        {archTab === 'LeNet' ? '61,706' : '64,026 (+2,320)'}
+                        {parameters(selectedArch)}
                       </div>
                     </div>
                     <div className="rounded-lg border border-slate-500/30 p-1.5">
                       <div className="opacity-70">参数增量</div>
                       <div className="font-bold text-cyan-400">
-                        {archTab === 'LeNet' ? 'Baseline' : '+3.76%'}
+                        {archTab === 'LeNet' ? 'Baseline' : base && delta != null
+                          ? (delta / Number(base.parameters)).toLocaleString('en-US', {
+                            style: 'percent', signDisplay: 'exceptZero', minimumFractionDigits: 2,
+                          }) : '—'}
                       </div>
                     </div>
                     <div className="rounded-lg border border-slate-500/30 p-1.5">
-                      <div className="opacity-70">3 种子平均测试精度</div>
+                      <div className="opacity-70">{selectedArch?.repeats ?? '—'} 次平均测试精度</div>
                       <div className="font-bold text-emerald-400">
-                        {archTab === 'LeNet' ? '98.34%' : '98.52% (最高 98.66%)'}
+                        {selectedArch ? `${(Number(selectedArch.test_accuracy_mean) * 100).toFixed(2)}%` : '—'}
                       </div>
                     </div>
                   </div>
@@ -876,7 +886,7 @@ export const LeNetStudioLab: React.FC = () => {
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
             网络在浏览器端用真实权重毫秒级前向：Conv→Pool→Conv→Pool→FC→FC→Softmax。
-            加层实验新增 3×3×16 卷积 (+2,320 参数)，平均错分从 166.0 降至 148.3。
+            {comparison}。
           </div>
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
@@ -918,7 +928,7 @@ export const LeNetStudioLab: React.FC = () => {
               上机 3 课后受控对比实验：原版 LeNet vs 加层 LeNet_ExtraConv 验证精度曲线
             </div>
             <span className="mono text-xs" style={{ color: 'var(--text-muted)' }}>
-              新增 3×3×16 同尺寸卷积层 (+2,320 参数)，平均错分样本从 166.0 降至 148.3
+              {comparison}
             </span>
           </div>
           <MetricChart option={ablationChartOption} height={220} />

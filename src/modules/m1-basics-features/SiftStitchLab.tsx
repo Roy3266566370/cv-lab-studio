@@ -1,3 +1,4 @@
+import { useLabImage, useLabJson, useLabResource } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -19,7 +20,6 @@ import {
 import {
   createSyntheticCalibrationImageData,
   loadImageAsImageData,
-  loadJsonAsset,
   resolveAssetUrl,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
@@ -247,28 +247,9 @@ export const SiftStitchLab: React.FC<AlgorithmLabProps> = ({ initialView, focusM
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    loadJsonAsset<StitchTraceAsset>('data/m1-stitch/stitch_trace.json')
-      .then(async (t) => {
-        if (cancelled) return;
-        setTrace(t);
-        const [d1, d2] = await Promise.all([
-          loadImageAsImageData(t.img1.url, 640),
-          loadImageAsImageData(t.img2.url, 640),
-        ]);
-        if (!cancelled) {
-          setImg1Data(d1);
-          setImg2Data(d2);
-        }
-      })
-      .catch(() => {
-        // 离线兜底保持合成图像
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const assetNotice = useLabJson<StitchTraceAsset>('data/m1-stitch/stitch_trace.json', setTrace);
+  const leftNotice = useLabImage(trace?.img1.url, 640, setImg1Data);
+  const rightNotice = useLabImage(trace?.img2.url, 640, setImg2Data);
 
   const ratioFilteredMatches = useMemo(() => {
     if (!trace) return [];
@@ -405,19 +386,11 @@ export const SiftStitchLab: React.FC<AlgorithmLabProps> = ({ initialView, focusM
     feather: ReturnType<typeof computeSeamStat>;
   } | null>(null);
 
-  useEffect(() => {
-    if (step !== 4 || !trace) return;
-    let cancelled = false;
-    Promise.all([
-      loadImageAsImageData(trace.directStitchUrl, 320),
-      loadImageAsImageData(trace.featherStitchUrl, 320),
-    ]).then(([d, f]) => {
-      if (cancelled) return;
-      setFeatherStats({ direct: computeSeamStat(d), feather: computeSeamStat(f) });
-    });
-    return () => {
-      cancelled = true;
-    };
+  const imageNotice = useLabResource('拼接对比图', step === 4 && trace ? () => Promise.all([
+    loadImageAsImageData(trace.directStitchUrl, 320),
+    loadImageAsImageData(trace.featherStitchUrl, 320),
+  ]) : null, ([d, f]) => {
+    setFeatherStats({ direct: computeSeamStat(d), feather: computeSeamStat(f) });
   }, [step, trace]);
 
   // DoG 尺度空间响应统计（仅第 0 步）
@@ -449,7 +422,7 @@ export const SiftStitchLab: React.FC<AlgorithmLabProps> = ({ initialView, focusM
       const h = img1Data.height;
       c.width = w;
       c.height = h;
-      const ctx = c.getContext('2d');
+      const ctx = c.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
 
       const gray = rgbaToGrayscale(img1Data.data, w, h);
@@ -479,7 +452,7 @@ export const SiftStitchLab: React.FC<AlgorithmLabProps> = ({ initialView, focusM
 
     c.width = totalW;
     c.height = targetH;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.fillStyle = darkSlot ? '#11162B' : '#F3F6FC';
@@ -769,6 +742,7 @@ export const SiftStitchLab: React.FC<AlgorithmLabProps> = ({ initialView, focusM
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{leftNotice}{rightNotice}{assetNotice}{imageNotice}</>}
       title={isFeaturesFocus ? 'SIFT 尺度空间与 128 维局部特征' : 'SIFT 特征匹配与 RANSAC 全景拼接流水线'}
       flowchartSlot={
         <AlgorithmFlowchartPanel

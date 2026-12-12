@@ -16,6 +16,7 @@ export interface SubStepScrubberProps {
   onTogglePlay?: () => void;
   onReset?: () => void;
   stepSummary?: string;
+  positionLabel?: string;
   markers?: SubStepMarker[];
   /** 默认 "轮"，可传 "跳" / "次" / "步" */
   unitLabel?: string;
@@ -38,6 +39,7 @@ export const SubStepScrubber: React.FC<SubStepScrubberProps> = ({
   onTogglePlay,
   onReset,
   stepSummary,
+  positionLabel,
   markers = [],
   unitLabel = '轮',
   autoPlayIntervalMs = 700,
@@ -81,7 +83,7 @@ export const SubStepScrubber: React.FC<SubStepScrubberProps> = ({
           {title}
         </div>
         <div className="mono text-[11px]" style={{ color: 'var(--accent-primary)' }}>
-          {unitLabel} {safeCurrent} / {maxIndex}
+          {positionLabel ?? `${unitLabel} ${safeCurrent} / ${maxIndex}`}
         </div>
       </div>
 
@@ -106,6 +108,7 @@ export const SubStepScrubber: React.FC<SubStepScrubberProps> = ({
           value={safeCurrent}
           onChange={(e) => onChange(Number(e.target.value))}
           aria-label={title}
+          aria-valuetext={positionLabel}
         />
         {markers.map((marker) => {
           const left = maxIndex > 0 ? (marker.index / maxIndex) * 100 : 0;

@@ -1,3 +1,4 @@
+import { useLabImage, useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -17,8 +18,6 @@ import {
 import { rgbaToGrayscale } from '../../core/algorithms/imageOps';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
-  loadJsonAsset,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
 
@@ -278,25 +277,12 @@ export const ClassicDetectLab: React.FC<AlgorithmLabProps> = ({ initialView, foc
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<ClassicDetectAsset>('data/m4-detection/classic_detect.json')
-      .then((data) => {
-        setAsset(data);
-        loadImageAsImageData(data.solvay.url, 560).then(setSolvayImg);
-      })
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<ClassicDetectAsset>('data/m4-detection/classic_detect.json', setAsset);
+  const imageNotice = useLabImage(asset?.solvay.url, 560, setSolvayImg);
 
-  useEffect(() => {
-    const f = asset?.vehicleSeries?.[frameIdx];
-    let cancelled = false;
-    if (f) {
-      loadImageAsImageData(f.url, 560).then((image) => {
-        if (!cancelled) setVehicleFrame({ image, index: frameIdx });
-      });
-    }
-    return () => { cancelled = true; };
-  }, [asset, frameIdx]);
+  const frameNotice = useLabImage(asset?.vehicleSeries?.[frameIdx]?.url, 560, (image) => {
+    setVehicleFrame({ image, index: frameIdx });
+  });
 
   useEffect(() => {
     if (!isPlaying || mode !== 'hog') return;
@@ -507,7 +493,7 @@ export const ClassicDetectLab: React.FC<AlgorithmLabProps> = ({ initialView, foc
       const h = solvayImg.height;
       c.width = w;
       c.height = h;
-      const ctx = c.getContext('2d');
+      const ctx = c.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
       if (step === 0) {
         ctx.putImageData(solvayLuma.image, 0, 0);
@@ -610,7 +596,7 @@ export const ClassicDetectLab: React.FC<AlgorithmLabProps> = ({ initialView, foc
     const h = vehImg.height;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.putImageData(step < 3 ? vehLuma.image : vehImg, 0, 0);
     if (step === 0) return;
@@ -861,6 +847,7 @@ export const ClassicDetectLab: React.FC<AlgorithmLabProps> = ({ initialView, foc
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{imageNotice}{assetNotice}{frameNotice}</>}
       title={workbenchTitle}
       subtitle={workbenchSubtitle}
       engine="L1+L3"

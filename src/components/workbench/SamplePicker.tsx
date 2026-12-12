@@ -1,4 +1,5 @@
-import React, { useRef } from 'react';
+import { IMAGE_LIMITS, IMAGE_TYPES, useLocalImage } from './useLocalImage';
+import React, { useRef, useState } from 'react';
 import { Upload, Image as ImageIcon } from 'lucide-react';
 import type { SampleImageItem } from '../../core/types';
 
@@ -6,30 +7,44 @@ export interface SamplePickerProps {
   samples: SampleImageItem[];
   selectedId: string;
   onSelect: (item: SampleImageItem) => void;
-  onUploadDataUrl?: (dataUrl: string, fileName: string) => void;
+  onUpload?: (file: File) => void;
+  uploadError?: string;
   allowUpload?: boolean;
+}
+
+export function useSampleImage(initial: SampleImageItem) {
+  const [selectedSample, setSelectedSample] = useState(initial);
+  const upload = useLocalImage();
+  return {
+    selectedSample,
+    pickerProps: {
+      selectedId: selectedSample.id,
+      onSelect(item: SampleImageItem) {
+        upload.clear();
+        setSelectedSample(item);
+      },
+      onUpload(file: File) {
+        upload.select(file, url => setSelectedSample({ id: 'custom', url, label: file.name }));
+      },
+      uploadError: upload.error,
+    },
+  };
 }
 
 export const SamplePicker: React.FC<SamplePickerProps> = ({
   samples,
   selectedId,
   onSelect,
-  onUploadDataUrl,
+  onUpload,
+  uploadError,
   allowUpload = true,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !onUploadDataUrl) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUploadDataUrl(reader.result, file.name);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (file) onUpload?.(file);
   };
 
   return (
@@ -70,17 +85,19 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
         );
       })}
 
-      {allowUpload && onUploadDataUrl && (
+      {allowUpload && onUpload && (
         <>
           <input
             ref={inputRef}
             type="file"
-            accept="image/*"
+            accept={IMAGE_TYPES.join(',')}
+            aria-label="选择本地图片"
             onChange={handleFileChange}
             className="hidden"
           />
           <button
             type="button"
+            title={IMAGE_LIMITS}
             onClick={() => inputRef.current?.click()}
             className="flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all"
             style={{
@@ -92,6 +109,7 @@ export const SamplePicker: React.FC<SamplePickerProps> = ({
             <Upload className="h-3 w-3" />
             本地图片
           </button>
+          {uploadError && <span role="alert" className="w-full text-xs text-rose-700">{uploadError}</span>}
         </>
       )}
     </div>

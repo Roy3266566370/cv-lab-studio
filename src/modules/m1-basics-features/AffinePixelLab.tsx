@@ -1,3 +1,4 @@
+import { useLabImage } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
@@ -5,7 +6,7 @@ import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { CompareStage, type StageViewMode } from '../../components/workbench/CompareStage';
 import { FormulaCodeCard } from '../../components/workbench/FormulaCodeCard';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
-import { SamplePicker } from '../../components/workbench/SamplePicker';
+import { SamplePicker, useSampleImage } from '../../components/workbench/SamplePicker';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
 import { SplitCompare } from '../../components/workbench/SplitCompare';
 import {
@@ -20,7 +21,6 @@ import {
 import { imageDataToThumbDataUrl, rgbaToThumbDataUrl } from '../../core/thumbUtils';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, PipelineStep, SampleImageItem } from '../../core/types';
 import { AFFINE_FLOWCHART, AFFINE_TRANSFORM_FLOWCHART, RGB_GAMMA_FLOWCHART } from './flowcharts';
@@ -201,7 +201,7 @@ export const AffinePixelLab: React.FC<AlgorithmLabProps> = ({ initialView, focus
   });
   const step = Math.max(stepOffset, Math.min(rawStep, stepEnd - 1));
   const localStep = step - stepOffset;
-  const [selectedSample, setSelectedSample] = useState(SAMPLES[0]);
+  const { selectedSample, pickerProps } = useSampleImage(SAMPLES[0]);
   const [srcImg, setSrcImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(380, 280),
   );
@@ -233,28 +233,13 @@ export const AffinePixelLab: React.FC<AlgorithmLabProps> = ({ initialView, focus
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    loadImageAsImageData(selectedSample.url, 380).then((data) => {
-      if (cancelled) return;
-      setSrcImg(data);
-      setSampleProbe(imageCenter(data));
-      setProbePixel(null);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSample]);
+  const imageNotice = useLabImage(selectedSample.url, 380, (data) => {
+    setSrcImg(data);
+    setSampleProbe(imageCenter(data));
+    setProbePixel(null);
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    loadImageAsImageData('data/samples/fusion2.png', 380).then((data) => {
-      if (!cancelled) setFusionImgB(data);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const fusionNotice = useLabImage('data/samples/fusion2.png', 380, setFusionImgB);
 
   // 播放动画：随当前步骤驱动对应参数平滑扫描
   useEffect(() => {
@@ -383,7 +368,7 @@ export const AffinePixelLab: React.FC<AlgorithmLabProps> = ({ initialView, focus
     if (!c) return;
     c.width = outputImageData.width;
     c.height = outputImageData.height;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.putImageData(outputImageData, 0, 0);
 
@@ -511,6 +496,7 @@ export const AffinePixelLab: React.FC<AlgorithmLabProps> = ({ initialView, focus
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{imageNotice}{fusionNotice}</>}
       title={title}
       subtitle={subtitle}
       engine="L1"
@@ -540,9 +526,7 @@ export const AffinePixelLab: React.FC<AlgorithmLabProps> = ({ initialView, focus
       toolbarExtra={
         <SamplePicker
           samples={SAMPLES}
-          selectedId={selectedSample.id}
-          onSelect={setSelectedSample}
-          onUploadDataUrl={(url, label) => setSelectedSample({ id: 'custom', url, label })}
+          {...pickerProps}
         />
       }
       stageSlot={

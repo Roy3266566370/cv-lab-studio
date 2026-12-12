@@ -19,6 +19,7 @@ export interface AlgorithmWorkbenchProps {
   onSpeedChange?: (s: number) => void;
   onReset?: () => void;
   toolbarExtra?: React.ReactNode;
+  resourceNotice?: React.ReactNode;
   stageSlot: React.ReactNode;
   /** 旧版单栏检视插槽：未传入新槽位时完整保留原渲染方式 */
   inspectorSlot?: React.ReactNode;
@@ -77,6 +78,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
   onSpeedChange,
   onReset,
   toolbarExtra,
+  resourceNotice,
   stageSlot,
   inspectorSlot,
   bottomSlot,
@@ -156,6 +158,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
 
   return (
     <div className="space-y-3">
+      {resourceNotice}
       {/* 紧凑单行工具条：标题 + 引擎徽章 + 说明气泡 + toolbarExtra */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

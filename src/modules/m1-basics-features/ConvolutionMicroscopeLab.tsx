@@ -1,3 +1,4 @@
+import { useLabImage } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
@@ -6,7 +7,7 @@ import { CompareStage, type StageViewMode } from '../../components/workbench/Com
 import { FormulaCodeCard } from '../../components/workbench/FormulaCodeCard';
 import { PixelLoupe } from '../../components/workbench/PixelLoupe';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
-import { SamplePicker } from '../../components/workbench/SamplePicker';
+import { SamplePicker, useSampleImage } from '../../components/workbench/SamplePicker';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
 import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import {
@@ -20,7 +21,6 @@ import { rgbaToGrayscale } from '../../core/algorithms/imageOps';
 import { rgbaToThumbDataUrl } from '../../core/thumbUtils';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
 } from '../../core/assetLoader';
 import type { PipelineStep, SampleImageItem } from '../../core/types';
 import { CONV_FLOWCHART } from './flowcharts';
@@ -95,7 +95,7 @@ const GRAY_BINS = 16;
 
 export const ConvolutionMicroscopeLab: React.FC = () => {
   const [step, setStep] = useState(1);
-  const [selectedSample, setSelectedSample] = useState(SAMPLES[0]);
+  const { selectedSample, pickerProps } = useSampleImage(SAMPLES[0]);
   const [srcImg, setSrcImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(320, 240),
   );
@@ -114,17 +114,10 @@ export const ConvolutionMicroscopeLab: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    loadImageAsImageData(selectedSample.url, 320).then((img) => {
-      if (cancelled) return;
-      setSrcImg(img);
-      setFocusPt({ x: Math.floor(img.width / 2), y: Math.floor(img.height / 2) });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSample]);
+  const imageNotice = useLabImage(selectedSample.url, 320, (img) => {
+    setSrcImg(img);
+    setFocusPt({ x: Math.floor(img.width / 2), y: Math.floor(img.height / 2) });
+  });
 
   // 滑窗自动扫描动画（step 1 交由 SubStepScrubber 逐格驱动，此处仅驱动其它步动画）
   useEffect(() => {
@@ -341,7 +334,7 @@ export const ConvolutionMicroscopeLab: React.FC = () => {
     const h = srcImg.height;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.putImageData(stepImageData, 0, 0);
@@ -380,6 +373,7 @@ export const ConvolutionMicroscopeLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={imageNotice}
       title="空间滤波与边缘算子 · 卷积显微镜"
       subtitle="3×3 / 5×5 离散卷积滑窗动态扫描，白盒拆解局部邻域像素与算子权重的逐项点积过程"
       engine="L1"
@@ -414,9 +408,7 @@ export const ConvolutionMicroscopeLab: React.FC = () => {
       toolbarExtra={
         <SamplePicker
           samples={SAMPLES}
-          selectedId={selectedSample.id}
-          onSelect={setSelectedSample}
-          onUploadDataUrl={(url, label) => setSelectedSample({ id: 'custom', url, label })}
+          {...pickerProps}
         />
       }
       stageSlot={

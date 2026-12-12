@@ -1,3 +1,4 @@
+import { RenderErrorBoundary } from '../components/RenderErrorBoundary';
 import React, { Suspense, useEffect } from 'react';
 import { useParams, useSearchParams, Link, Navigate } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Info, Loader2 } from 'lucide-react';
@@ -124,16 +125,18 @@ export const ChapterPage: React.FC = () => {
       </div>
 
       {/* 挂载当前选中的算法解剖台 */}
-      <Suspense
-        fallback={
-          <div className="spectral-card flex min-h-[380px] items-center justify-center gap-2.5 p-8 text-sm">
-            <Loader2 className="h-5 w-5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
-            <span style={{ color: 'var(--text-secondary)' }}>正在初始化算法过程解剖台…</span>
-          </div>
-        }
-      >
-        <ActiveComponent key={`${chapter.id}:${activeEntry.entryId}`} initialView={activeEntry.initialView} focusMode={activeEntry.focusMode} />
-      </Suspense>
+      <RenderErrorBoundary key={`${chapter.id}:${activeEntry.entryId}`} experiment={activeEntry.title}>
+        <Suspense
+          fallback={
+            <div className="spectral-card flex min-h-[380px] items-center justify-center gap-2.5 p-8 text-sm">
+              <Loader2 className="h-5 w-5 animate-spin" style={{ color: 'var(--accent-primary)' }} />
+              <span style={{ color: 'var(--text-secondary)' }}>正在初始化算法过程解剖台…</span>
+            </div>
+          }
+        >
+          <ActiveComponent initialView={activeEntry.initialView} focusMode={activeEntry.focusMode} />
+        </Suspense>
+      </RenderErrorBoundary>
 
       <nav aria-label="实验章节导航" className="grid grid-cols-2 gap-3">
         {neighbors.map(({ destination, label, Icon, rel }) => {

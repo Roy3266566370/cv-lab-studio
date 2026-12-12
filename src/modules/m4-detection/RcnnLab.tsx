@@ -1,3 +1,4 @@
+import { useLabImage, useLabResource } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -8,7 +9,6 @@ import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
   loadJsonAsset,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, NormalizedDetection, PipelineStep } from '../../core/types';
@@ -111,28 +111,21 @@ export const RcnnLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode })
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    Promise.all([
-      loadJsonAsset<RcnnAssetFile>('data/m4-detection/faster_rcnn.json'),
-      loadJsonAsset<RcnnAssetFile>('data/m4-detection/mask_rcnn.json'),
-    ])
-      .then(([fr, mr]) => {
-        setFasterData(fr);
-        setMaskData(mr);
-      })
-      .catch(() => {});
+  const assetNotice = useLabResource('R-CNN 检测数据', () => Promise.all([
+    loadJsonAsset<RcnnAssetFile>('data/m4-detection/faster_rcnn.json'),
+    loadJsonAsset<RcnnAssetFile>('data/m4-detection/mask_rcnn.json'),
+  ]), ([fr, mr]) => {
+    setFasterData(fr);
+    setMaskData(mr);
   }, []);
 
   const activeScenes = family === 'mask' ? (maskData?.scenes ?? []) : (fasterData?.scenes ?? []);
   const currentScene = activeScenes[Math.min(sceneIdx, Math.max(0, activeScenes.length - 1))];
 
-  useEffect(() => {
-    if (!currentScene) return;
-    loadImageAsImageData(currentScene.imageUrl, 680).then((img) => {
-      setImgData(img);
-      setSelectedId(currentScene.detections[0]?.id ?? null);
-    });
-  }, [currentScene]);
+  const imageNotice = useLabImage(currentScene?.imageUrl, 680, (img) => {
+    setImgData(img);
+    setSelectedId(currentScene?.detections[0]?.id ?? null);
+  });
 
   const filteredDetections = useMemo(() => {
     return (currentScene?.detections ?? []).filter((d) => d.score >= scoreThresh);
@@ -266,7 +259,7 @@ export const RcnnLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode })
     const h = imgData.height;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.putImageData(imgData, 0, 0);
@@ -501,6 +494,7 @@ export const RcnnLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode })
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{assetNotice}{imageNotice}</>}
       title={isFasterFocus ? 'Faster R-CNN 两阶段目标检测' : isMaskFocus ? 'Mask R-CNN 实例分割与像素掩码' : '两阶段检测与实例分割：Faster R-CNN / Mask R-CNN'}
       subtitle={isFasterFocus
         ? '从 FPN 特征与 RPN 候选框，逐步追踪 RoI 特征对齐、类别分类与边框精修。'

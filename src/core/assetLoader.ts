@@ -6,7 +6,7 @@ export function resolveAssetUrl(relativePath: string): string {
   return `./${clean}`;
 }
 
-export async function loadJsonAsset<T>(relativePath: string, fallback?: T): Promise<T> {
+export async function loadJsonAsset<T>(relativePath: string): Promise<T> {
   const url = resolveAssetUrl(relativePath);
   if (!jsonCache.has(url)) {
     const p = fetch(url)
@@ -18,9 +18,6 @@ export async function loadJsonAsset<T>(relativePath: string, fallback?: T): Prom
       })
       .catch((err) => {
         jsonCache.delete(url);
-        if (fallback !== undefined) {
-          return fallback;
-        }
         throw err;
       });
     jsonCache.set(url, p);
@@ -48,7 +45,7 @@ export function loadImageElement(src: string): Promise<HTMLImageElement> {
     img.src = url;
   });
 
-  if (!url.startsWith('blob:')) {
+  if (!url.startsWith('blob:') && !url.startsWith('data:')) {
     imageCache.set(url, p);
   }
   return p;
@@ -135,19 +132,15 @@ export async function loadImageAsImageData(
   src: string,
   maxSide = 420,
 ): Promise<ImageData> {
-  try {
-    const img = await loadImageElement(src);
-    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 360, img.naturalHeight || 240));
-    const w = Math.max(16, Math.round((img.naturalWidth || 360) * scale));
-    const h = Math.max(16, Math.round((img.naturalHeight || 240) * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return createSyntheticCalibrationImageData(w, h);
-    ctx.drawImage(img, 0, 0, w, h);
-    return ctx.getImageData(0, 0, w, h);
-  } catch {
-    return createSyntheticCalibrationImageData(360, 240);
-  }
+  const img = await loadImageElement(src);
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || 360, img.naturalHeight || 240));
+  const w = Math.max(16, Math.round((img.naturalWidth || 360) * scale));
+  const h = Math.max(16, Math.round((img.naturalHeight || 240) * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('无法读取图像画布');
+  ctx.drawImage(img, 0, 0, w, h);
+  return ctx.getImageData(0, 0, w, h);
 }

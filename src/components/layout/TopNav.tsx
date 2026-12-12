@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link, matchPath, useLocation } from 'react-router-dom';
 import { Compass } from 'lucide-react';
+import { ExperimentSearch } from './ExperimentSearch';
 import { CHAPTER_REGISTRY, chapterPath } from '../../core/registry';
 
 export const TopNav: React.FC = () => {
@@ -36,11 +37,12 @@ export const TopNav: React.FC = () => {
             >
               CV-Lab Studio
             </div>
-            <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            <div className="hidden text-[11px] sm:block" style={{ color: 'var(--text-muted)' }}>
               计算机视觉算法过程可视化平台 · Spectral Glass
             </div>
           </div>
         </Link>
+        <ExperimentSearch />
 
         <nav
           aria-label="课件章节导航"

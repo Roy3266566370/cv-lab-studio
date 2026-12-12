@@ -1,3 +1,4 @@
+import { useLabJson, useLabResource } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -15,7 +16,7 @@ import {
   rgbaToGray,
   type LkFlowVector,
 } from '../../core/algorithms/opticalFlow';
-import { loadImageAsImageData, loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
+import { loadImageAsImageData, resolveAssetUrl } from '../../core/assetLoader';
 import { imageDataToThumbDataUrl } from '../../core/thumbUtils';
 import type { AlgorithmLabProps, PipelineStep } from '../../core/types';
 import { I3D_FLOWCHART, LK_FLOWCHART } from './flowcharts';
@@ -129,7 +130,7 @@ const I3D_STEPS: PipelineStep[] = [
     summary: '用横向柱状图展示真实 Top-5 概率分布；选中 pose.mp4 时剖析 Kinetics-400 词表外动作的分布外误判',
     formulaTitle: 'Softmax Top-5 概率与分布外判据',
     formulaLatex: 'P(y=k | x) = \\tfrac{e^{z_k}}{Σ_j e^{z_j}} ,  OOD: Σ_{k=1}^{5} P_{(k)} < 1',
-    takeaway: 'pose.mp4 的 Top-5 概率合计不足 90% 且分布分散，是典型的词表外（OOD）输入特征',
+    takeaway: '对比词表内外样本的 Top-5 分布，仅凭概率合计无法确定是否为词表外输入',
   },
 ];
 
@@ -191,26 +192,15 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
   const [darkSlot, setDarkSlot] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<FlowAsset>('data/m6-video/optical_flow.json')
-      .then(async (data) => {
-        setFlowAsset(data);
-        const imgs = await Promise.all(
-          data.pairs.map(async (p) => ({
-            a: await loadImageAsImageData(p.urlA, 384),
-            b: await loadImageAsImageData(p.urlB, 384),
-          })),
-        );
-        setPairImages(imgs);
-      })
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<FlowAsset>('data/m6-video/optical_flow.json', setFlowAsset);
+  const pairNotice = useLabResource('光流帧对', flowAsset ? () => Promise.all(
+    flowAsset.pairs.map(async (pair) => ({
+      a: await loadImageAsImageData(pair.urlA, 384),
+      b: await loadImageAsImageData(pair.urlB, 384),
+    })),
+  ) : null, setPairImages, [flowAsset]);
 
-  useEffect(() => {
-    loadJsonAsset<I3dAsset>('data/m6-video/i3d_actions.json')
-      .then(setI3dAsset)
-      .catch(() => {});
-  }, []);
+  const videoNotice = useLabJson<I3dAsset>('data/m6-video/i3d_actions.json', setI3dAsset);
 
   const grays = useMemo(() => {
     if (!pairImages) return null;
@@ -247,6 +237,11 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
 
   const wheelCanvas = useMemo(() => rgbaToCanvas(buildDirectionWheelRgba(64), 64, 64), []);
 
+  const pose = i3dAsset?.videos.find(item => item.id === 'pose');
+  const posePrediction = pose?.top5[0];
+  const poseObservation = pose && posePrediction
+    ? `pose.mp4 · Top-1 ${posePrediction.label}（${(posePrediction.probability * 100).toFixed(1)}%），Top-5 合计 ${(pose.top5Sum * 100).toFixed(1)}%`
+    : '暂无 pose.mp4 预测数据';
   const video = useMemo(() => {
     if (!i3dAsset) return null;
     return i3dAsset.videos.find((v) => v.id === videoId) ?? i3dAsset.videos[0] ?? null;
@@ -268,7 +263,7 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
     if (!canvas || !g || !img || !flow) return;
     canvas.width = g.width;
     canvas.height = g.height;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, g.width, g.height);
 
@@ -517,6 +512,7 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{pairNotice}{assetNotice}{videoNotice}</>}
       title={
         focusedMode === 'flow'
           ? 'Lucas–Kanade 稀疏光流与稠密光流场'
@@ -854,8 +850,7 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
                   id: 'i3d-ood',
                   label: 'I3D 域外 OOD 误判剖析',
                   badge: 'pose.mp4',
-                  observation:
-                    '已切到 I3D 模式并选中 pose.mp4：Top-1 被误判为 playing bagpipes（40.6%），Top-5 合计不足 90%，属词表外输入',
+                  observation: poseObservation,
                   onApply: () => {
                     setMode('i3d');
                     setVideoId('pose');
@@ -931,8 +926,7 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
                   id: 'i3d-ood-2',
                   label: 'I3D 域外 OOD 误判剖析',
                   badge: 'pose.mp4',
-                  observation:
-                    '已选中 pose.mp4：Top-1 被误判为 playing bagpipes（40.6%），Top-5 合计不足 90%，属词表外输入',
+                  observation: poseObservation,
                   onApply: () => {
                     setMode('i3d');
                     setVideoId('pose');
@@ -1113,7 +1107,7 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
               </div>
               <div style={{ color: 'var(--text-secondary)' }}>
                 pose.mp4 的动作不在 Kinetics-400 的 400 类词表内，模型只能在词表内找最相近类别，
-                因此出现 playing bagpipes / tai chi 这类误判，且 Top-5 概率分布明显分散。
+                {poseObservation}。
               </div>
             </>
           )}

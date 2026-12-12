@@ -1,3 +1,4 @@
+import { useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -15,7 +16,7 @@ import {
   type MotDetection,
   type MotFrameBox,
 } from '../../core/algorithms/motAssociation';
-import { loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
+import { resolveAssetUrl } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
 import { DEEPSORT_FLOWCHART } from './flowcharts';
 
@@ -104,11 +105,7 @@ export const DeepSortMotLab: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<MotAsset>('data/m6-video/deepsort_tracks.json')
-      .then(setAsset)
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<MotAsset>('data/m6-video/deepsort_tracks.json', setAsset);
 
   useEffect(() => {
     // 视频地址变化时重置就绪状态，避免沿用上一个视频的就绪标记
@@ -208,7 +205,7 @@ export const DeepSortMotLab: React.FC = () => {
     const H = asset.height;
     canvas.width = W;
     canvas.height = H;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, W, H);
 
@@ -473,6 +470,7 @@ export const DeepSortMotLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={assetNotice}
       title="多目标跟踪 MOT：YOLOv5 + DeepSORT"
       subtitle="基于上机 7 真实 vtest 行人跟踪产物：轨迹尾迹回放 + 前端实时联合代价矩阵 + 匈牙利匹配与轨迹状态机剖析"
       engine="L3+L1"

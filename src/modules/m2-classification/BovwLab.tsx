@@ -1,3 +1,4 @@
+import { useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
@@ -8,7 +9,6 @@ import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import { MatrixHeatmap } from '../../components/charts/MatrixHeatmap';
 import { MetricChart } from '../../components/charts/MetricChart';
 import { runKMeans2DTrace, type Point2D } from '../../core/algorithms/clustering';
-import { loadJsonAsset } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
 import { BOVW_FLOWCHART } from './flowcharts';
 
@@ -103,7 +103,7 @@ const STEPS: PipelineStep[] = [
   {
     id: 'svm-ablation',
     title: 'SVM 分类与多特征消融',
-    summary: '训练线性核平衡权重 SVM，对比 SIFT50 / KAZE50 / SIFT50+KAZE50 融合词袋的准确率提升',
+    summary: '训练线性核平衡权重 SVM，对比 SIFT50 / KAZE50 / SIFT50+KAZE50 融合词袋的准确率差异',
     formulaTitle: '多特征词袋拼接融合与线性一对多 SVM',
     formulaLatex: 'z_fusion = StandardScaler([ ĥ_SIFT50 ∥ ĥ_KAZE50 ]) ∈ ℝ^{100} ,  ŷ = argmax_c (w_cᵀ z + b_c)',
   },
@@ -139,9 +139,7 @@ export const BovwLab: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const points = useMemo(generateDescriptorCloud, []);
 
-  useEffect(() => {
-    loadJsonAsset<BovwAsset>('data/m2-classify/bovw.json').then(setBovwAsset).catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<BovwAsset>('data/m2-classify/bovw.json', setBovwAsset);
 
   const kmeansHistory = useMemo(
     () => runKMeans2DTrace(points, vocabK, 10, 42),
@@ -417,7 +415,7 @@ export const BovwLab: React.FC = () => {
         data: rows.map((r) => r.name),
         axisLabel: { fontSize: 11 },
       },
-      yAxis: { type: 'value', name: '准确率 (%)', min: 0, max: 75 },
+      yAxis: { type: 'value', name: '准确率 (%)', min: 0, max: 100 },
       series: [
         {
           name: '测试集准确率 (%)',
@@ -435,6 +433,11 @@ export const BovwLab: React.FC = () => {
     };
   }, [bovwAsset]);
 
+  const accuracyFor = (name: string) => {
+    const row = bovwAsset?.comparison.find(item => item.name === name);
+    return row ? `${(Number(row.accuracy) * 100).toFixed(2)}%` : '—';
+  };
+  const fusionAccuracy = accuracyFor('SIFT50+KAZE50');
   const activeMatrix = bovwAsset?.confusions?.[activeConfKey] ?? [];
   const activeComparisonName = activeConfKey === 'fusion100' ? 'SIFT50+KAZE50' : activeConfKey.toUpperCase();
   const activeComparison = bovwAsset?.comparison.find((row) => row.name === activeComparisonName);
@@ -481,7 +484,7 @@ export const BovwLab: React.FC = () => {
       label: '多特征词袋拼接 + 线性一对多 SVM',
       expression: 'z = StandardScaler([ ĥ_SIFT50 ∥ ĥ_KAZE50 ]) ∈ ℝ¹⁰⁰',
       result: 'ŷ = argmax_c ( w_cᵀz + b_c )',
-      verdict: 'SIFT50+KAZE50 融合提升至 59.52%',
+      verdict: `SIFT50+KAZE50 融合准确率 ${fusionAccuracy}`,
       verdictTone: 'success',
     };
   }
@@ -493,6 +496,7 @@ export const BovwLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={assetNotice}
       title="BoVW 视觉词袋分类流水线"
       subtitle="从无序局部特征集 K-Means 词典构建、直方图量化落桶，到上机 3 真实 7 类场景 SIFT+KAZE 融合消融"
       engine="L1+L3"
@@ -535,7 +539,7 @@ export const BovwLab: React.FC = () => {
           captionRight={
             step === 1 && activeKmState
               ? `K=${vocabK} · Iter ${activeKmState.iter}/${kmeansHistory.length} · SSE=${activeKmState.inertia}`
-              : `训练集 807 张 / 测试集 210 张 (7 类场景)`
+              : `训练集 ${bovwAsset?.trainCount ?? '—'} 张 / 测试集 ${bovwAsset?.testCount ?? '—'} 张 (${bovwAsset?.classes.length ?? '—'} 类场景)`
           }
         >
           {step === 3 && bovwAsset ? (
@@ -761,7 +765,7 @@ export const BovwLab: React.FC = () => {
           </div>
           <div style={{ color: 'var(--text-secondary)' }}>
             K-Means 两拍：A 拍把特征点归属最近质心，B 拍把质心移向簇均值；迭代至收敛。
-            K 越大词典越细但越易过拟合，本实验融合 SIFT+KAZE 双特征提升到 59.52%。
+            K 越大词典越细但越易过拟合，本实验融合 SIFT+KAZE 双特征的准确率为 {fusionAccuracy}。
           </div>
           <div
             className="mono rounded-md px-2 py-1.5 text-[11px]"
@@ -826,10 +830,10 @@ export const BovwLab: React.FC = () => {
               id: 'svm',
               title: 'SVM 分类',
               inputLabel: 'ℝ¹⁰⁰',
-              outputLabel: '7 类预测',
+              outputLabel: `${bovwAsset?.classes.length ?? '—'} 类预测`,
               previewNode: (
                 <div className="grid h-full w-full place-items-center text-[10px] font-bold" style={{ color: 'var(--sem-inlier)' }}>
-                  59.52%
+                  {fusionAccuracy}
                 </div>
               ),
             },
@@ -844,7 +848,7 @@ export const BovwLab: React.FC = () => {
                 上机 3 实测消融结果：SIFT / KAZE / 双特征融合 (Fusion-100) 准确率对比
               </div>
               <span className="mono text-xs font-semibold" style={{ color: 'var(--sem-inlier)' }}>
-                SIFT50 (50.48%) + KAZE50 (45.24%) → 融合提升至 59.52%
+                SIFT50 ({accuracyFor('SIFT50')}) + KAZE50 ({accuracyFor('KAZE50')}) → 融合 {fusionAccuracy}
               </span>
             </div>
             <MetricChart option={ablationChartOption} height={220} />

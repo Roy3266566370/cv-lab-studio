@@ -1,3 +1,5 @@
+import { useLabImage } from '../../components/workbench/useLabResource';
+import { useSegmentationTask } from './useSegmentationTask';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -6,7 +8,7 @@ import { CanvasViewport } from '../../components/workbench/CanvasViewport';
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
-import { SamplePicker } from '../../components/workbench/SamplePicker';
+import { SamplePicker, useSampleImage } from '../../components/workbench/SamplePicker';
 import { SplitCompare } from '../../components/workbench/SplitCompare';
 import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import { runMeanShift2D, type Point2D } from '../../core/algorithms/clustering';
@@ -14,7 +16,6 @@ import { runMeanShiftInWorker } from '../../core/workers/cvWorkerClient';
 import { imageDataToThumbDataUrl } from '../../core/thumbUtils';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
 } from '../../core/assetLoader';
 import type { PipelineStep, SampleImageItem } from '../../core/types';
 
@@ -137,16 +138,23 @@ export const MeanShiftLab: React.FC = () => {
   const [seedIndex, setSelectedSeed] = useState(0);
   const selectedSeed = Math.min(seedIndex, points.length - 1);
 
-  const [selectedSample, setSelectedSample] = useState('cat');
+  const { selectedSample, pickerProps } = useSampleImage(SAMPLES[0]);
   const [srcImg, setSrcImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(260, 185),
   );
-  const [segResult, setSegResult] = useState<{ source: ImageData; image: ImageData } | null>(null);
-  const segImg = segResult?.source === srcImg ? segResult.image : null;
-  const segmentationThumb = useMemo(() => imageDataToThumbDataUrl(segImg ?? srcImg, 96), [segImg, srcImg]);
   const [spatialRadius, setSpatialRadius] = useState(7);
   const [colorRadius, setColorRadius] = useState(32);
-  const [workerStats, setWorkerStats] = useState({ clusters: 0, ms: 0, busy: false });
+  const task = useMemo(() => step !== 3 ? null : async (signal: AbortSignal) => {
+    const result = await runMeanShiftInWorker({
+      rgba: srcImg.data, width: srcImg.width, height: srcImg.height, spatialRadius, colorRadius,
+    }, { signal });
+    const image = new ImageData(result.segmentedRgba, srcImg.width, srcImg.height);
+    return { image, clusters: result.clusterCount, ms: result.elapsedMs };
+  }, [step, srcImg, spatialRadius, colorRadius]);
+  const { result: workerStats, error: workerError, notice } = useSegmentationTask(task);
+  const segImg = workerStats?.image ?? null;
+  const segmentationThumb = useMemo(() => imageDataToThumbDataUrl(segImg ?? srcImg, 96), [segImg, srcImg]);
+  const status = workerError ? '计算失败' : 'Worker 计算中…';
   const [splitMode, setSplitMode] = useState(true);
 
   const [isPlaying, setIsPlaying] = useState(true);
@@ -192,7 +200,7 @@ export const MeanShiftLab: React.FC = () => {
     const H = 300;
     c.width = W;
     c.height = H;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.fillStyle = darkSlot ? '#11162B' : '#F8FAFC';
@@ -360,47 +368,14 @@ export const MeanShiftLab: React.FC = () => {
   }, [step, ms2d, animFrame, bandwidth, showSearchCircles, darkSlot, selectedPath, seedDrift, points, selectedSeed]);
 
   // 加载图像并在 Worker 中计算色彩空间 Mean Shift
-  useEffect(() => {
-    let cancelled = false;
-    const item = SAMPLES.find((s) => s.id === selectedSample);
-    if (item) {
-      loadImageAsImageData(item.url, 260).then((img) => {
-        if (!cancelled) setSrcImg(img);
-      });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSample]);
-
-  useEffect(() => {
-    if (step !== 3) return;
-    let cancelled = false;
-    setWorkerStats((s) => ({ ...s, busy: true }));
-    runMeanShiftInWorker({
-      rgba: srcImg.data,
-      width: srcImg.width,
-      height: srcImg.height,
-      spatialRadius,
-      colorRadius,
-      maxIter: 5,
-    }).then((res) => {
-      if (cancelled) return;
-      const out = new ImageData(new Uint8ClampedArray(res.segmentedRgba), srcImg.width, srcImg.height);
-      setSegResult({ source: srcImg, image: out });
-      setWorkerStats({ clusters: res.clusterCount, ms: res.elapsedMs, busy: false });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [step, srcImg, spatialRadius, colorRadius]);
+  const imageNotice = useLabImage(selectedSample.url, 260, setSrcImg);
 
   useEffect(() => {
     if (step === 3 && (!splitMode || !segImg) && imgCanvasRef.current) {
       const image = segImg ?? srcImg;
       imgCanvasRef.current.width = image.width;
       imgCanvasRef.current.height = image.height;
-      imgCanvasRef.current.getContext('2d')?.putImageData(image, 0, 0);
+      imgCanvasRef.current.getContext('2d', { willReadFrequently: true })?.putImageData(image, 0, 0);
     }
   }, [step, splitMode, segImg, srcImg]);
 
@@ -455,9 +430,9 @@ export const MeanShiftLab: React.FC = () => {
     msLive = {
       label: '5D 空间-色彩联合漂移（Worker）',
       expression: `K(p,q)=k(‖p_s−q_s‖²/${spatialRadius}²)·k(‖p_c−q_c‖²/${colorRadius}²)`,
-      result: `量化色块 ${workerStats.clusters} · 耗时 ${workerStats.ms} ms`,
-      verdict: workerStats.busy ? 'Worker 计算中…' : `hs=${spatialRadius} · hr=${colorRadius}`,
-      verdictTone: workerStats.busy ? 'neutral' : 'success',
+      result: workerStats ? `量化色块 ${workerStats.clusters} · 耗时 ${workerStats.ms} ms` : status,
+      verdict: !workerStats ? status : `hs=${spatialRadius} · hr=${colorRadius}`,
+      verdictTone: !workerStats ? 'neutral' : 'success',
     };
   } else if (step === 0) {
     msLive = {
@@ -471,6 +446,7 @@ export const MeanShiftLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={imageNotice}
       title="Mean Shift 核密度漂移实验室"
       subtitle="从二维特征空间无参数峰值寻优轨迹，到 5D 空间-色彩联合域保边平滑分割"
       engine="L1"
@@ -482,7 +458,7 @@ export const MeanShiftLab: React.FC = () => {
           spec={MEANSHIFT_FLOWCHART}
           currentStep={step}
           onStepChange={setStep}
-          liveMetrics={{ nb: `h=${bandwidth}`, merge: `${ms2d.centers.length}簇`, out: segImg ? `${workerStats.clusters}色簇` : undefined }}
+          liveMetrics={{ nb: `h=${bandwidth}`, merge: `${ms2d.centers.length}簇`, out: workerStats ? `${workerStats.clusters}色簇` : undefined }}
         />
       }
       isPlaying={step === 2 ? isPlaying : undefined}
@@ -501,12 +477,7 @@ export const MeanShiftLab: React.FC = () => {
         step === 3 ? (
           <SamplePicker
             samples={SAMPLES}
-            selectedId={selectedSample}
-            onSelect={(item) => setSelectedSample(item.id)}
-            onUploadDataUrl={(url) => {
-              setSelectedSample('custom');
-              loadImageAsImageData(url, 260).then(setSrcImg);
-            }}
+            {...pickerProps}
           />
         ) : undefined
       }
@@ -544,7 +515,7 @@ export const MeanShiftLab: React.FC = () => {
           captionRight={
             step < 3
               ? `${points.length} 样本点 → 自动收敛为 ${ms2d.centers.length} 个密度簇`
-              : `${workerStats.busy ? 'Worker 计算中…' : `耗时 ${workerStats.ms} ms · 量化色块 ${workerStats.clusters}`}`
+              : `${!workerStats ? status : `耗时 ${workerStats.ms} ms · 量化色块 ${workerStats.clusters}`}`
           }
         >
           {step < 3 ? (
@@ -570,6 +541,7 @@ export const MeanShiftLab: React.FC = () => {
       }
       controlsSlot={
         <>
+          {notice}
           {step < 3 ? (
             <div className="spectral-panel space-y-3 p-3.5 text-xs">
               <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
@@ -763,7 +735,7 @@ export const MeanShiftLab: React.FC = () => {
           >
             {step < 3
               ? `${points.length} 样本点 → ${ms2d.centers.length} 密度簇 · h=${bandwidth}`
-              : `hs=${spatialRadius} · hr=${colorRadius} · ${workerStats.busy ? '计算中' : `${workerStats.ms} ms`}`}
+              : `hs=${spatialRadius} · hr=${colorRadius} · ${!workerStats ? status : `${workerStats.ms} ms`}`}
           </div>
         </div>
       }
@@ -817,7 +789,7 @@ export const MeanShiftLab: React.FC = () => {
               id: 'image-seg',
               title: '5D 图像分割',
               inputLabel: '(x, y, R, G, B)',
-              outputLabel: segImg ? `${workerStats.clusters} 个量化色块` : '空间 × 色彩',
+              outputLabel: workerStats ? `${workerStats.clusters} 个量化色块` : '空间 × 色彩',
               thumbnailUrl: segmentationThumb,
             },
           ]}

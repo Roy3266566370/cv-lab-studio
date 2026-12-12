@@ -1,3 +1,7 @@
+import { CameraDevicePicker } from '../../components/workbench/CameraDevicePicker';
+import { useCameraStream } from '../../components/workbench/useCameraStream';
+import { IMAGE_TYPES, useLocalImage } from '../../components/workbench/useLocalImage';
+import { classLabel, trackColor, drawActionOverlay, drawMotOverlay, type InspectStage, type ActionPoints } from './liveOverlays';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -24,10 +28,7 @@ import {
   ACTION_LABEL_CN,
   OnlineActionRecognizer,
   OnlinePoseKalmanSmoother,
-  POSE_IDX,
-  POSE_SKELETON_EDGES,
   type ActionFrameResult,
-  type PoseLandmark2D,
 } from '../../core/algorithms/liveActionEngine';
 import {
   DEFAULT_ONLINE_MOT_OPTIONS,
@@ -55,13 +56,12 @@ type LabMode = 'action' | 'mot';
 /** 输入源类型 */
 type SourceKind = 'sample' | 'upload' | 'camera';
 /** 上传内容类型 */
-type UploadKind = 'video' | 'image';
+type Upload = { kind: 'video'; url: string; name: string }
+  | { kind: 'image'; image: HTMLImageElement; name: string };
 /** 模型加载状态 */
 type LoadState = 'idle' | 'loading' | 'ready' | 'error';
 /** 右侧检视区 Tab */
 type InspectorTab = 'live' | 'formula' | 'guide';
-type InspectStage = 0 | 1 | 2 | 3 | 4;
-type ActionPoints = Array<PoseLandmark2D & { rawX: number; rawY: number; extrapolated: boolean }>;
 type StageData = {
   inferenceMs: number;
   fpsVal: number;
@@ -101,51 +101,6 @@ type ClassFilter = 'all' | 'person' | 'desk';
 
 const DESK_CLASSES = ['cup', 'cell phone', 'book', 'laptop', 'bottle'];
 
-/** COCO 常见类别中文名（未收录的沿用模型原始英文名） */
-const CLASS_CN: Record<string, string> = {
-  person: '行人',
-  cup: '杯子',
-  'cell phone': '手机',
-  book: '书',
-  laptop: '笔电',
-  bottle: '瓶子',
-  chair: '椅子',
-  'dining table': '餐桌',
-  tv: '电视',
-  keyboard: '键盘',
-  mouse: '鼠标',
-  'traffic light': '红绿灯',
-  car: '汽车',
-  bicycle: '自行车',
-  'sports ball': '球',
-  backpack: '背包',
-  handbag: '手提包',
-  umbrella: '雨伞',
-  'potted plant': '盆栽',
-  'wine glass': '酒杯',
-  clock: '时钟',
-  bench: '长椅',
-};
-
-/** 轨迹配色（按 trackId 轮转） */
-const TRACK_COLORS = [
-  '#06B6D4',
-  '#F59E0B',
-  '#10B981',
-  '#EC4899',
-  '#8B5CF6',
-  '#EF4444',
-  '#3B82F6',
-  '#14B8A6',
-];
-
-const trackColor = (id: number) => TRACK_COLORS[(Math.max(1, id) - 1) % TRACK_COLORS.length];
-
-const classLabel = (name: string) => CLASS_CN[name] ?? name;
-
-/** 摄像头授权请求超时时间（毫秒）：权限弹窗长时间无响应时给出中文排障提示 */
-const CAMERA_PERMISSION_TIMEOUT_MS = 12000;
-
 // ---------------------------------------------------------------------
 // 组件
 // ---------------------------------------------------------------------
@@ -156,9 +111,9 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   const mode = focusedMode ?? selectedMode;
   const [source, setSource] = useState<SourceKind>('sample');
   const [sampleId, setSampleId] = useState<string>(mode === 'mot' ? 'mot' : 'pose');
-  const [uploadKind, setUploadKind] = useState<UploadKind>('video');
-  const [uploadUrl, setUploadUrl] = useState<string>('');
-  const [uploadName, setUploadName] = useState<string>('');
+  const [upload, setUpload] = useState<Upload | null>(null);
+  const uploadKind = upload?.kind;
+  const uploadName = upload?.name;
   const [mirror, setMirror] = useState<boolean>(true);
 
   // ===== 模型加载状态 =====
@@ -171,8 +126,6 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   const [fps, setFps] = useState<number>(0);
   const [inferMs, setInferMs] = useState<number>(0);
   const [running, setRunning] = useState<boolean>(false);
-  const [cameraError, setCameraError] = useState<string>('');
-  const [cameraPending, setCameraPending] = useState<boolean>(false);
 
   // ===== 模式 1：姿态与动作识别参数 =====
   const [kalmanEnabled, setKalmanEnabled] = useState<boolean>(true);
@@ -207,16 +160,13 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const workCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const lastStageFrameRef = useRef<StageFrame | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const runningRef = useRef<boolean>(false);
-  const processingRef = useRef<boolean>(false);
+  const loopVersion = useRef(0);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const lastTickRef = useRef<number>(0);
   /** 上一次已推理的视频时间戳：避免高刷屏对同一静止帧重复推理 */
   const lastVideoTimeRef = useRef<number>(-1);
-  /** 摄像头请求序号：切源 / 停止 / 卸载时递增，使在途请求作废 */
-  const cameraReqIdRef = useRef<number>(0);
   /** 组件是否仍挂载：卸载后禁止回写状态与启动残留循环 */
   const mountedRef = useRef<boolean>(true);
   /** 静态图模式下已加载的图片，供关键参数变化时重新推理 */
@@ -297,45 +247,25 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     [],
   );
 
-  /** 严格释放摄像头流、取消 rAF 循环并清空视频源（仅用于停止摄像头 / 切源 / 卸载） */
-  const stopAll = useCallback(() => {
-    // 使在途的摄像头授权请求作废，其迟到的 MediaStream 会被立即释放
-    cameraReqIdRef.current += 1;
-    runningRef.current = false;
-    setRunning(false);
-    if (rafRef.current != null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    processingRef.current = false;
-    lastVideoTimeRef.current = -1;
-    // 熄灭摄像头指示灯：必须逐个 stop 所有 MediaStreamTrack
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) track.stop();
-      streamRef.current = null;
-    }
-    const v = videoRef.current;
-    if (v) {
-      v.pause();
-      v.srcObject = null;
-      v.removeAttribute('src');
-      v.load();
-    }
-    setFps(0);
-  }, []);
-
-  /** 仅暂停推理循环与视频播放，保留 video.src 以便随时恢复 */
   const pauseLoop = useCallback(() => {
+    loopVersion.current++;
     runningRef.current = false;
     setRunning(false);
-    if (rafRef.current != null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    processingRef.current = false;
+    if (rafRef.current != null) window.cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
     videoRef.current?.pause();
     setFps(0);
   }, []);
+
+  const stopPlayback = useCallback(() => {
+    pauseLoop();
+    lastVideoTimeRef.current = -1;
+    const video = videoRef.current;
+    if (video?.hasAttribute('src')) {
+      video.removeAttribute('src');
+      video.load();
+    }
+  }, [pauseLoop]);
 
   const ensureWorkCanvas = useCallback((): HTMLCanvasElement => {
     if (!workCanvasRef.current) {
@@ -409,355 +339,6 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   );
 
   // -------------------------------------------------------------------
-  // 模式 1 绘制：骨骼、原始抖动点、角度标注、动作胶囊
-  // -------------------------------------------------------------------
-  const drawActionOverlay = useCallback(
-    (
-      ctx: CanvasRenderingContext2D,
-      w: number,
-      h: number,
-      points: ActionPoints,
-      result: ActionFrameResult,
-      stage: InspectStage,
-    ) => {
-      if (stage === 0) return;
-      const mirrored = isMirrored();
-      const mx = (nx: number) => (mirrored ? (1 - nx) * w : nx * w);
-      const py = (ny: number) => ny * h;
-
-      if (stage === 1) {
-        ctx.strokeStyle = 'rgba(248,113,113,0.62)';
-        ctx.lineWidth = Math.max(1.5, w / 320);
-        ctx.beginPath();
-        for (const [a, b] of POSE_SKELETON_EDGES) {
-          const pa = points[a];
-          const pb = points[b];
-          if (!pa || !pb) continue;
-          ctx.moveTo(mx(pa.rawX), py(pa.rawY));
-          ctx.lineTo(mx(pb.rawX), py(pb.rawY));
-        }
-        ctx.stroke();
-      }
-      // 原始抖动红点在推理与去抖步骤强制显示。
-      if (stage <= 2 || (stage === 4 && showRawRef.current)) {
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
-        for (const p of points) {
-          ctx.beginPath();
-          ctx.arc(mx(p.rawX), py(p.rawY), 3, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      if (stage === 1) return;
-
-      // 绿色卡尔曼平滑骨骼连线
-      ctx.strokeStyle = '#22C55E';
-      ctx.lineWidth = Math.max(2, w / 240);
-      ctx.lineCap = 'round';
-      for (const [a, b] of POSE_SKELETON_EDGES) {
-        const pa = points[a];
-        const pb = points[b];
-        if (!pa || !pb) continue;
-        ctx.beginPath();
-        ctx.moveTo(mx(pa.x), py(pa.y));
-        ctx.lineTo(mx(pb.x), py(pb.y));
-        ctx.stroke();
-      }
-
-      // 关节点：正常绿色实心点，低可见度外推点画琥珀色环
-      for (const p of points) {
-        const cx = mx(p.x);
-        const cy = py(p.y);
-        if (p.extrapolated) {
-          ctx.strokeStyle = '#F59E0B';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 6, 0, Math.PI * 2);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = '#16A34A';
-          ctx.beginPath();
-          ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 肘关节与膝关节实时角度标注（出镜/纯外推的膝踝跳过标注，避免半身视频出现伪角度）
-      if (stage === 3) {
-        const leftShoulder = points[POSE_IDX.leftShoulder];
-        const rightShoulder = points[POSE_IDX.rightShoulder];
-        const leftHip = points[POSE_IDX.leftHip];
-        const rightHip = points[POSE_IDX.rightHip];
-        if (leftShoulder && rightShoulder && leftHip && rightHip) {
-          ctx.strokeStyle = '#FDE047';
-          ctx.lineWidth = 2;
-          ctx.setLineDash([6, 4]);
-          ctx.beginPath();
-          ctx.moveTo(mx((leftShoulder.x + rightShoulder.x) / 2), py((leftShoulder.y + rightShoulder.y) / 2));
-          ctx.lineTo(mx((leftHip.x + rightHip.x) / 2), py((leftHip.y + rightHip.y) / 2));
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      }
-      if (stage === 3 || (stage === 4 && showAnglesRef.current)) {
-        const kneeVisible = (kneeIdx: number, ankleIdx: number) => {
-          const k = points[kneeIdx];
-          const a = points[ankleIdx];
-          if (!k || !a) return false;
-          return !k.extrapolated && !a.extrapolated && k.y <= 0.98 && a.y <= 0.985;
-        };
-        const labels: Array<{ idx: number; text: string }> = [
-          { idx: POSE_IDX.leftElbow, text: `${Math.round(result.angles.leftElbowDeg)}°` },
-          { idx: POSE_IDX.rightElbow, text: `${Math.round(result.angles.rightElbowDeg)}°` },
-        ];
-        if (kneeVisible(POSE_IDX.leftKnee, POSE_IDX.leftAnkle)) {
-          labels.push({ idx: POSE_IDX.leftKnee, text: `${Math.round(result.angles.leftKneeDeg)}°` });
-        }
-        if (kneeVisible(POSE_IDX.rightKnee, POSE_IDX.rightAnkle)) {
-          labels.push({ idx: POSE_IDX.rightKnee, text: `${Math.round(result.angles.rightKneeDeg)}°` });
-        }
-        ctx.font = w < 420 ? 'bold 10px monospace' : 'bold 12px monospace';
-        ctx.textBaseline = 'middle';
-        for (const { idx, text } of labels) {
-          const p = points[idx];
-          if (!p) continue;
-          const cx = Math.min(w - 36, mx(p.x) + 8);
-          const cy = py(p.y);
-          const tw = ctx.measureText(text).width + 8;
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-          ctx.fillRect(cx, cy - 9, tw, 18);
-          ctx.fillStyle = '#FDE68A';
-          ctx.fillText(text, cx + 4, cy);
-        }
-      }
-
-      if (stage !== 4) return;
-
-      // 画面顶部居中动作胶囊（窄画幅自适应字号与最大宽度，避免右侧裁切）
-      const compact = w < 420;
-      const pill = `当前动作：${result.labelCn} (${Math.round(result.confidence * 100)}%) · 深蹲 ${result.counters.squat} · 举双手 ${result.counters.handsUp} · 挥手 ${result.counters.wave}`;
-      ctx.font = compact ? 'bold 11px sans-serif' : 'bold 14px sans-serif';
-      const padX = compact ? 14 : 24;
-      const pillH = compact ? 22 : 26;
-      const pillY = compact ? 28 : 38;
-      const maxPw = w - 12;
-      const pw = Math.min(maxPw, ctx.measureText(pill).width + padX);
-      const px = Math.max(6, (w - pw) / 2);
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
-      ctx.fillRect(px, pillY, pw, pillH);
-      ctx.fillStyle = '#86EFAC';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(pill, px + padX / 2, pillY + pillH / 2, pw - padX);
-    },
-    [isMirrored],
-  );
-
-  // -------------------------------------------------------------------
-  // 模式 2 绘制：检测框、预测框、尾迹、保活框
-  // -------------------------------------------------------------------
-  const drawMotOverlay = useCallback(
-    (
-      ctx: CanvasRenderingContext2D,
-      w: number,
-      res: OnlineMotUpdateResult,
-      detections: LiveDetection[],
-      stage: InspectStage,
-      /** 静态图模式：单帧推理的检出均为 tentative，需直接绘制 */
-      showTentative = false,
-    ) => {
-      if (stage === 0) return;
-      const mirrored = isMirrored();
-      const mx = (x: number) => (mirrored ? w - x : x);
-      const boxX = (b: [number, number, number, number]) => {
-        const x1 = mx(b[0]);
-        const x2 = mx(b[2]);
-        return { x: Math.min(x1, x2), y: b[1], bw: Math.abs(x2 - x1), bh: b[3] - b[1] };
-      };
-      const focus = focusedRef.current;
-      const boxCenter = (box: LiveDetection['box']) => [mx((box[0] + box[2]) / 2), (box[1] + box[3]) / 2] as const;
-      const drawPrediction = (box: LiveDetection['box'], [vx, vy]: [number, number]) => {
-        const { x, y, bw, bh } = boxX(box);
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#22D3EE';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(x, y, bw, bh);
-        ctx.setLineDash([]);
-
-        const [cx, cy] = boxCenter(box);
-        const dx = (mirrored ? -vx : vx) * 4;
-        const dy = vy * 4;
-        const length = Math.hypot(dx, dy);
-        if (length < 1) return;
-        const ex = cx + dx;
-        const ey = cy + dy;
-        const angle = Math.atan2(dy, dx);
-        const head = Math.min(6, length);
-        ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(ex, ey);
-        ctx.lineTo(ex - head * Math.cos(angle - 0.45), ey - head * Math.sin(angle - 0.45));
-        ctx.moveTo(ex, ey);
-        ctx.lineTo(ex - head * Math.cos(angle + 0.45), ey - head * Math.sin(angle + 0.45));
-        ctx.stroke();
-      };
-
-      if (stage < 4) {
-        ctx.strokeStyle = stage === 1 ? '#E0F2FE' : 'rgba(226,232,240,0.35)';
-        ctx.lineWidth = stage === 1 ? 2 : 1;
-        for (const detection of detections) {
-          const { x, y, bw, bh } = boxX(detection.box);
-          ctx.strokeRect(x, y, bw, bh);
-          if (stage !== 1) continue;
-          const tag = `${classLabel(detection.className)} ${detection.score.toFixed(2)}`;
-          ctx.font = 'bold 12px monospace';
-          const width = ctx.measureText(tag).width + 8;
-          ctx.fillStyle = 'rgba(15,23,42,0.8)';
-          ctx.fillRect(x, Math.max(0, y - 18), width, 18);
-          ctx.fillStyle = '#E0F2FE';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(tag, x + 4, Math.max(9, y - 9));
-        }
-      }
-      if (stage === 1) return;
-
-      if (stage === 2) {
-        if (res.predictedTracks.length > 0) {
-          for (const track of res.predictedTracks) drawPrediction(track.box, track.velocity);
-        } else if (showTentative) {
-          for (const track of res.tracks) drawPrediction(track.predictedBox, track.velocity);
-        }
-        const selected = res.tracks.find((track) => track.trackId === focus && track.feature)
-          ?? res.confirmedTracks.find((track) => track.feature)
-          ?? (showTentative ? res.tracks.find((track) => track.feature) : undefined);
-        const feature = selected?.feature;
-        if (feature && selected) {
-          const chartWidth = Math.min(218, w - 12);
-          const binWidth = (chartWidth - 12) / feature.length;
-          const peak = Math.max(1e-6, ...feature);
-          ctx.fillStyle = 'rgba(15,23,42,0.82)';
-          ctx.fillRect(6, 32, chartWidth, 45);
-          ctx.fillStyle = '#E0F2FE';
-          ctx.font = 'bold 10px monospace';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(`ID #${selected.trackId} · RGB 外观 64 维`, 12, 43, chartWidth - 12);
-          feature.forEach((value, index) => {
-            const r = Math.floor(index / 16) * 70 + 38;
-            const g = Math.floor(index / 4) % 4 * 70 + 38;
-            const b = index % 4 * 70 + 38;
-            const height = value * 20 / peak;
-            ctx.fillStyle = `rgb(${r},${g},${b})`;
-            ctx.fillRect(12 + index * binWidth, 72 - height, Math.max(1, binWidth - 0.5), height);
-          });
-        }
-        return;
-      }
-
-      if (stage === 3) {
-        ctx.strokeStyle = '#22D3EE';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 3]);
-        for (const track of res.predictedTracks) {
-          const { x, y, bw, bh } = boxX(track.box);
-          ctx.strokeRect(x, y, bw, bh);
-        }
-        const drawPair = (prediction: LiveDetection['box'], detection: LiveDetection['box']) => {
-          const [sx, sy] = boxCenter(prediction);
-          const [ex, ey] = boxCenter(detection);
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(ex, ey);
-        };
-        ctx.strokeStyle = 'rgba(239,68,68,0.55)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (const { trackIdx, detIdx } of res.association.gatedPairs) {
-          const track = res.predictedTracks[trackIdx];
-          const det = res.detections[detIdx];
-          if (track && det && (focus === null || focus === track.trackId)) drawPair(track.box, det.box);
-        }
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.strokeStyle = '#10B981';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        const predictions = new Map(res.predictedTracks.map((track) => [track.trackId, track.box]));
-        for (const { trackId, detIdx } of res.association.matches) {
-          const track = predictions.get(trackId);
-          const det = res.detections[detIdx];
-          if (track && det) drawPair(track, det.box);
-        }
-        ctx.stroke();
-        return;
-      }
-
-      for (const t of res.tracks) {
-        const color = trackColor(t.trackId);
-        const isFocus = focus === t.trackId;
-        const dimmed = focus !== null && !isFocus;
-
-        // 历史运动尾迹
-        if (t.trail.length > 1) {
-          ctx.strokeStyle = color;
-          ctx.globalAlpha = dimmed ? 0.25 : 0.75;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          t.trail.forEach(([tx, ty], i) => {
-            const px = mx(tx);
-            if (i === 0) ctx.moveTo(px, ty);
-            else ctx.lineTo(px, ty);
-          });
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-        }
-
-        if (t.state === 'lost') {
-          // 丢失保活期：红色虚线外推框
-          const { x, y, bw, bh } = boxX(t.box);
-          ctx.setLineDash([6, 4]);
-          ctx.strokeStyle = '#EF4444';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(x, y, bw, bh);
-          ctx.setLineDash([]);
-          const tag = `ID #${t.trackId} 保活 ${t.missedFrames}/${maxAgeRef.current}`;
-          ctx.font = 'bold 12px monospace';
-          ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
-          ctx.fillRect(x, Math.max(0, y - 18), ctx.measureText(tag).width + 8, 18);
-          ctx.fillStyle = '#FFFFFF';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(tag, x + 4, Math.max(9, y - 9));
-          continue;
-        }
-
-        if (t.state !== 'confirmed' && !(showTentative && t.state === 'tentative')) continue;
-
-        if (showPredictedRef.current && t.state === 'confirmed') {
-          drawPrediction(t.predictedBox, t.velocity);
-        }
-
-        // confirmed 彩色实线框（静态图模式下 tentative 用虚线区分）
-        const { x, y, bw, bh } = boxX(t.box);
-        ctx.globalAlpha = dimmed ? 0.3 : 1;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = isFocus ? 4 : 2.5;
-        if (t.state === 'tentative') ctx.setLineDash([8, 4]);
-        ctx.strokeRect(x, y, bw, bh);
-        ctx.setLineDash([]);
-
-        const tag = `ID #${t.trackId} · ${classLabel(t.className)} ${t.score.toFixed(2)}${
-          t.state === 'tentative' ? ' · 待确认' : ''
-        }`;
-        ctx.font = 'bold 12px monospace';
-        const tw = ctx.measureText(tag).width + 8;
-        ctx.fillStyle = color;
-        ctx.fillRect(x, Math.max(0, y - 18), tw, 18);
-        ctx.fillStyle = '#FFFFFF';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tag, x + 4, Math.max(9, y - 9));
-        ctx.globalAlpha = 1;
-      }
-    },
-    [isMirrored],
-  );
-
-  // -------------------------------------------------------------------
   // 类别过滤
   // -------------------------------------------------------------------
   const filterDetections = useCallback(
@@ -783,13 +364,18 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     ctx.save();
     drawFrameToStage(ctx, frame.image);
     if (frame.mode === 'action') {
-      if (frame.points.length > 0) drawActionOverlay(ctx, w, h, frame.points, frame.result, stage);
+      if (frame.points.length > 0) drawActionOverlay(ctx, w, h, frame.points, frame.result, stage, {
+        mirrored: isMirrored(), showRaw: showRawRef.current, showAngles: showAnglesRef.current,
+      });
     } else {
-      drawMotOverlay(ctx, w, frame.result, frame.detections, stage, frame.staticImage);
+      drawMotOverlay(ctx, w, frame.result, frame.detections, stage, frame.staticImage, {
+        mirrored: isMirrored(), focus: focusedRef.current, maxAge: maxAgeRef.current,
+        showPredicted: showPredictedRef.current,
+      });
     }
     drawHud(ctx, w, h, frame.inferenceMs, frame.fpsVal, stage);
     ctx.restore();
-  }, [drawActionOverlay, drawFrameToStage, drawHud, drawMotOverlay, prepareStage]);
+  }, [drawFrameToStage, drawHud, isMirrored, prepareStage]);
 
   const presentStageFrame = useCallback((data: StageData) => {
     const image = workCanvasRef.current;
@@ -815,7 +401,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   }, []);
 
   const processVideoFrame = useCallback(
-    async (video: HTMLVideoElement) => {
+    async (video: HTMLVideoElement, version: number) => {
       const w = video.videoWidth;
       const h = video.videoHeight;
       if (w <= 0 || h <= 0) return;
@@ -831,7 +417,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
       if (frameMode === 'action') {
         const { poses, inferenceMs } = await detectPoseOnVideo(video, 1);
         // 推理返回后复核循环与模式，避免快速切换时旧结果回写覆盖新模式状态
-        if (!runningRef.current || modeRef.current !== frameMode || !mountedRef.current) return;
+        if (version !== loopVersion.current || !runningRef.current || modeRef.current !== frameMode || !mountedRef.current) return;
         const raw = poses[0] ?? [];
         const smoothed = smoother.update(raw, {
           enabled: kalmanEnabledRef.current,
@@ -850,7 +436,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
         presentStageFrame({ mode: 'action', points: smoothed.points, result, inferenceMs, fpsVal: readFrameFps(), staticImage: false });
       } else {
         const { detections, inferenceMs } = await detectObjectsOnVideo(video, scoreRef.current);
-        if (!runningRef.current || modeRef.current !== frameMode || !mountedRef.current) return;
+        if (version !== loopVersion.current || !runningRef.current || modeRef.current !== frameMode || !mountedRef.current) return;
         const live = filterDetections(detections);
         // 外观直方图基于未镜像帧与未镜像检测框，保证关联正确
         const rgba = workCtx.getImageData(0, 0, w, h).data;
@@ -867,51 +453,43 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   // -------------------------------------------------------------------
   // 实时循环
   // -------------------------------------------------------------------
-  const loopTick = useCallback(async () => {
-    if (!runningRef.current) return;
-    const video = videoRef.current;
-    // 仅在视频真正推进到新帧时才推理，避免高刷屏对同一静止帧重复跑推理与滤波
-    if (
-      video &&
-      video.readyState >= 2 &&
-      !processingRef.current &&
-      !video.paused &&
-      !video.ended &&
-      video.currentTime !== lastVideoTimeRef.current
-    ) {
-      processingRef.current = true;
-      try {
-        await processVideoFrame(video);
-        lastVideoTimeRef.current = video.currentTime;
-      } catch {
-        // 单帧推理失败不中断循环
-      } finally {
-        processingRef.current = false;
-      }
-    }
-    if (runningRef.current) {
-      rafRef.current = window.requestAnimationFrame(() => void loopTick());
-    }
-  }, [processVideoFrame]);
-
   const startLoop = useCallback(() => {
     if (runningRef.current) return;
+    const version = ++loopVersion.current;
     runningRef.current = true;
     setRunning(true);
     lastTickRef.current = performance.now();
-    rafRef.current = window.requestAnimationFrame(() => void loopTick());
-  }, [loopTick]);
+    // 每次推理完成后才排下一帧，旧循环在切源后不能重新启动。
+    const tick = async () => {
+      if (version !== loopVersion.current) return;
+      const video = videoRef.current;
+      if (video && video.readyState >= 2 && !video.paused && !video.ended &&
+          video.currentTime !== lastVideoTimeRef.current) {
+        const time = video.currentTime;
+        try {
+          await processVideoFrame(video, version);
+          if (version === loopVersion.current) lastVideoTimeRef.current = time;
+        } catch {
+          // 单帧推理失败不中断循环
+        }
+      }
+      if (version === loopVersion.current) rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, [processVideoFrame]);
 
   /** 从暂停态恢复：重新播放视频（保留 src）后重启推理循环 */
   const resumeLoop = useCallback(async () => {
     const v = videoRef.current;
     if (!v || !v.src) return;
+    const version = loopVersion.current;
     try {
       await v.play();
     } catch {
       // 播放仍被拦截时保持暂停态，等待用户再次点击
       return;
     }
+    if (version !== loopVersion.current) return;
     lastVideoTimeRef.current = -1;
     startLoop();
   }, [startLoop]);
@@ -920,20 +498,22 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   // 模型按需懒加载
   // -------------------------------------------------------------------
   const ensureModel = useCallback(
-    async (targetMode: LabMode): Promise<boolean> => {
+    async (targetMode: LabMode, isCurrent: () => boolean): Promise<boolean> => {
       setLoadState('loading');
       setLoadError('');
       try {
-        const onStage = (msg: string) => setLoadStage(msg);
+        const onStage = (msg: string) => { if (isCurrent()) setLoadStage(msg); };
         const { backend: be } =
           targetMode === 'action'
             ? await loadPoseLandmarker(onStage)
             : await loadObjectDetector(onStage);
+        if (!isCurrent()) return false;
         setBackend(be);
         setLoadState('ready');
         setLoadStage('');
         return true;
       } catch (err) {
+        if (!isCurrent()) return false;
         setLoadState('error');
         setLoadError(
           `离线模型加载失败：${err instanceof Error ? err.message : String(err)}。请确认 public/models/mediapipe/ 下模型与 WASM 文件完整（可运行 npm run sync-vision-models 重新同步）`,
@@ -998,39 +578,33 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     let cancelled = false;
 
     const run = async () => {
-      stopAll();
+      stopPlayback();
       resetEngines();
       staticImgRef.current = null;
-      if (source === 'upload' && !uploadUrl) return;
+      if (source === 'upload' && !upload) return;
 
-      const ok = await ensureModel(mode);
+      const ok = await ensureModel(mode, () => !cancelled);
       if (cancelled || !ok) return;
 
-      const url =
-        source === 'sample'
-          ? resolveAssetUrl(SAMPLE_VIDEOS.find((s) => s.id === sampleId)?.path ?? SAMPLE_VIDEOS[0].path)
-          : uploadUrl;
-
-      const video = videoRef.current;
-      if (!video) return;
-
-      if (source === 'upload' && uploadKind === 'image') {
-        // 静态图：一次性真推理，并把图片存入 ref 供参数变化时重推理
-        const img = new Image();
-        img.onload = async () => {
-          if (cancelled || !mountedRef.current) return;
-          staticImgRef.current = img;
-          try {
-            await runStaticImageInference(img, mode);
-          } catch {
-            // 单次推理失败忽略
+      if (source === 'upload' && upload?.kind === 'image') {
+        // 复用校验时已解码的图片，避免为大图再创建一份解码缓冲区。
+        staticImgRef.current = upload.image;
+        try {
+          await runStaticImageInference(upload.image, mode);
+        } catch {
+          if (!cancelled) {
+            setLoadState('error');
+            setLoadError('图片推理失败，请尝试其他图片。');
           }
-        };
-        img.src = url;
+        }
         return;
       }
 
-      video.src = url;
+      const video = videoRef.current;
+      if (!video) return;
+      video.src = source === 'upload' && upload?.kind === 'video'
+        ? upload.url
+        : resolveAssetUrl(SAMPLE_VIDEOS.find(s => s.id === sampleId)?.path ?? SAMPLE_VIDEOS[0].path);
       video.loop = true;
       video.muted = true;
       video.playsInline = true;
@@ -1049,11 +623,13 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     void run();
     return () => {
       cancelled = true;
+      setLoadState(state => state === 'loading' ? 'idle' : state);
+      setLoadStage('');
       staticImgRef.current = null;
-      stopAll();
+      stopPlayback();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, source, sampleId, uploadUrl, uploadKind]);
+  }, [mode, source, sampleId, upload]);
 
   /** 静态图模式下关键参数变化时重新推理，保证画布与右侧面板即时联动 */
   useEffect(() => {
@@ -1076,114 +652,25 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   // -------------------------------------------------------------------
   // 输入源：摄像头
   // -------------------------------------------------------------------
-  const startCamera = useCallback(async () => {
-    setCameraError('');
-    stopAll();
-    resetEngines();
+  const stopCameraPlayback = useCallback(() => {
+    stopPlayback();
+    setLoadState(state => state === 'loading' ? 'idle' : state);
+    setLoadStage('');
+  }, [stopPlayback]);
 
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError(
-        '当前环境不支持摄像头访问（需要 localhost 或 HTTPS 安全上下文）。可点击下方「切换到内置样例视频」继续完整体验实时推理。',
-      );
-      return;
-    }
-
-    // 本次请求序号：stopAll() 会递增它，使在途请求（含模型加载阶段）整体作废
-    const reqId = ++cameraReqIdRef.current;
-
-    const ok = await ensureModel(mode);
-    if (reqId !== cameraReqIdRef.current || !mountedRef.current) return;
-    if (!ok) return;
-
-    setCameraPending(true);
-    let timedOut = false;
-    let timer: number | null = null;
-
-    const gumPromise = navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, facingMode: 'user' },
-      audio: false,
-    });
-
-    // 关键：即使 race 已超时或请求已过期，迟到的 MediaStream 也必须立即释放，
-    // 否则用户事后点「允许」会让摄像头指示灯常亮泄漏。
-    gumPromise
-      .then((s) => {
-        if (timedOut || reqId !== cameraReqIdRef.current || !mountedRef.current) {
-          for (const track of s.getTracks()) track.stop();
-        }
-      })
-      .catch(() => {
-        // 错误已在下方 race 的 catch 中统一处理
-      });
-
-    try {
-      // 权限弹窗可能长时间无响应，加超时保护避免界面一直无反馈
-      const stream = await Promise.race([
-        gumPromise,
-        new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => {
-            timedOut = true;
-            reject(new DOMException('摄像头授权请求超时', 'TimeoutError'));
-          }, CAMERA_PERMISSION_TIMEOUT_MS);
-        }),
-      ]);
-      if (timer != null) window.clearTimeout(timer);
-
-      // 等待期间用户已切源 / 停止 / 卸载：立即释放本次流，不启动任何循环
-      if (reqId !== cameraReqIdRef.current || !mountedRef.current) {
-        for (const track of stream.getTracks()) track.stop();
-        return;
-      }
-
-      streamRef.current = stream;
-      const video = videoRef.current;
-      if (!video) {
-        for (const track of stream.getTracks()) track.stop();
-        streamRef.current = null;
-        return;
-      }
-      video.srcObject = stream;
-      video.muted = true;
-      video.playsInline = true;
-      await video.play();
-      if (reqId !== cameraReqIdRef.current || !mountedRef.current) {
-        for (const track of stream.getTracks()) track.stop();
-        streamRef.current = null;
-        return;
-      }
-      lastVideoTimeRef.current = -1;
+  const { startCamera, stopCamera, cameraPending, cameraActive, cameraError, devicePicker } = useCameraStream({
+    scope: source === 'camera' ? mode : null,
+    videoRef,
+    prepare(isCurrent) {
+      resetEngines();
+      return ensureModel(mode, isCurrent);
+    },
+    onReady(video) {
       setStageSize({ w: video.videoWidth || 640, h: video.videoHeight || 360 });
       startLoop();
-    } catch (err) {
-      // 启动失败时务必释放已拿到的轨道，避免摄像头指示灯常亮
-      if (streamRef.current) {
-        for (const track of streamRef.current.getTracks()) track.stop();
-        streamRef.current = null;
-      }
-      if (mountedRef.current && reqId === cameraReqIdRef.current) {
-        setCameraError(
-          err instanceof DOMException && err.name === 'NotAllowedError'
-            ? '摄像头授权被拒绝：请在浏览器地址栏允许摄像头权限后重试；也可点击下方「切换到内置样例视频」继续体验。'
-            : err instanceof DOMException && err.name === 'NotFoundError'
-              ? '未检测到可用摄像头设备：请检查设备连接，或点击下方「切换到内置样例视频」继续体验。'
-              : err instanceof DOMException && err.name === 'TimeoutError'
-                ? '摄像头授权请求超时：请确认浏览器地址栏的权限弹窗已处理，或点击下方「切换到内置样例视频」继续体验。'
-                : `摄像头启动失败：${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    } finally {
-      if (timer != null) window.clearTimeout(timer);
-      if (mountedRef.current) setCameraPending(false);
-    }
-  }, [ensureModel, mode, resetEngines, startLoop, stopAll]);
-
-  /** 模式切换时若摄像头正在运行，必须先释放旧模式的推理流，避免模型与循环不匹配 */
-  useEffect(() => {
-    if (source !== 'camera') return;
-    stopAll();
-    setCameraError('');
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode]);
+    },
+    onStop: stopCameraPlayback,
+  });
 
   /** 挂载标记：卸载后禁止回写状态与启动残留循环（兼容 StrictMode 模拟卸载） */
   useEffect(() => {
@@ -1196,34 +683,36 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   /** 组件卸载：释放摄像头流、rAF 循环与 MediaPipe 实例 */
   useEffect(
     () => () => {
-      stopAll();
+      stopPlayback();
       disposeVisionRuntime();
     },
-    [stopAll],
+    [stopPlayback],
   );
 
   // -------------------------------------------------------------------
   // 上传本地视频 / 图片
   // -------------------------------------------------------------------
+  const imageUpload = useLocalImage();
+  const clearImage = imageUpload.clear;
   const handleUpload = (file: File) => {
-    const isImage = file.type.startsWith('image/');
-    const url = URL.createObjectURL(file);
-    setUploadUrl((prev) => {
-      if (prev.startsWith('blob:')) URL.revokeObjectURL(prev);
-      return url;
-    });
-    setUploadName(file.name);
-    setUploadKind(isImage ? 'image' : 'video');
-    setSource('upload');
+    if (file.type.startsWith('video/')) {
+      clearImage();
+      setUpload({ kind: 'video', url: URL.createObjectURL(file), name: file.name });
+    } else {
+      imageUpload.select(file, (_, image) => setUpload({ kind: 'image', image, name: file.name }));
+    }
   };
 
-  // 组件卸载时释放 blob URL
-  useEffect(
-    () => () => {
-      if (uploadUrl.startsWith('blob:')) URL.revokeObjectURL(uploadUrl);
-    },
-    [uploadUrl],
-  );
+  useEffect(() => () => {
+    if (upload?.kind === 'video') URL.revokeObjectURL(upload.url);
+  }, [upload]);
+
+  useEffect(() => {
+    if (source !== 'upload') {
+      clearImage();
+      setUpload(null);
+    }
+  }, [source, clearImage]);
 
   // -------------------------------------------------------------------
   // 画布点击：聚焦某个 Track ID
@@ -1329,7 +818,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
               className="rounded-full px-2.5 py-1 text-[11px] font-bold"
               style={{ background: 'rgba(225,29,72,0.1)', color: 'var(--sem-outlier)' }}
             >
-              模型加载失败
+              模型运行失败
             </span>
           ) : (
             <span
@@ -1401,14 +890,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
             <button
               key={s}
               type="button"
-              onClick={() => {
-                if (s === 'camera') {
-                  stopAll();
-                  setSource('camera');
-                } else {
-                  setSource(s);
-                }
-              }}
+              onClick={() => setSource(s)}
               className="cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold"
               style={
                 source === s
@@ -1455,25 +937,25 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
               <div className="flex flex-wrap items-center gap-1.5">
                 {source === 'camera' && (
                   <>
-                    {!running ? (
+                    <CameraDevicePicker {...devicePicker} />
+                    {!cameraActive && !cameraPending ? (
                       <button
                         type="button"
-                        disabled={cameraPending}
                         onClick={() => void startCamera()}
                         className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60"
                         style={{ background: 'var(--sem-inlier)' }}
                       >
                         <Camera className="h-4 w-4" />
-                        {cameraPending ? '正在请求摄像头权限…' : '开启摄像头'}
+                        开启摄像头
                       </button>
                     ) : (
                       <button
                         type="button"
-                        onClick={stopAll}
+                        onClick={stopCamera}
                         className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
                         style={{ background: 'var(--sem-outlier)' }}
                       >
-                        <CameraOff className="h-4 w-4" /> 停止摄像头
+                        <CameraOff className="h-4 w-4" /> {cameraPending ? '取消开启摄像头' : '停止摄像头'}
                       </button>
                     )}
                     <label
@@ -1534,7 +1016,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                 <input
                   ref={uploadInputRef}
                   type="file"
-                  accept=".mp4,.webm,.jpg,.jpeg,.png,video/*,image/*"
+                  accept={[...IMAGE_TYPES, 'video/*'].join(',')}
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
@@ -1556,7 +1038,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                     <Square className="h-3 w-3" /> 暂停推理
                   </button>
                 )}
-                {!running && source !== 'camera' && !isStaticImage && loadState === 'ready' && (
+                {!running && (source === 'sample' || (source === 'upload' && uploadKind === 'video')) && loadState === 'ready' && (
                   <button
                     type="button"
                     onClick={() => void resumeLoop()}
@@ -1571,16 +1053,16 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                 )}
               </div>
 
+              {imageUpload.error && <p role="alert" className="text-xs text-rose-700">{imageUpload.error}</p>}
               {cameraError && (
                 <div
-                  className="space-y-1.5 rounded-lg px-2.5 py-2 text-[11px] leading-relaxed"
+                  role="alert" className="space-y-1.5 rounded-lg px-2.5 py-2 text-[11px] leading-relaxed"
                   style={{ background: 'rgba(225,29,72,0.08)', color: 'var(--sem-outlier)' }}
                 >
                   <div>{cameraError}</div>
                   <button
                     type="button"
                     onClick={() => {
-                      setCameraError('');
                       setSource('sample');
                       setSampleId(mode === 'action' ? 'pose' : 'mot');
                     }}

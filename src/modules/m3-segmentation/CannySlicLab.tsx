@@ -1,3 +1,8 @@
+import { drawSegmentation, renderHysteresisDiffusion } from './segmentationCanvas';
+import { CannyControls, SlicControls } from './SegmentationControls';
+import { EMPTY_SLIC_FRAME, inspectSlicPixel, measureSlicDisplacement, type SlicFrame } from './slicInspection';
+import { useLabImage } from '../../components/workbench/useLabResource';
+import { useSegmentationTask } from './useSegmentationTask';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -7,7 +12,7 @@ import { CompareStage, type StageViewMode } from '../../components/workbench/Com
 import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/workbench/FormulaCodeCard';
 import { PixelLoupe } from '../../components/workbench/PixelLoupe';
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
-import { SamplePicker } from '../../components/workbench/SamplePicker';
+import { SamplePicker, useSampleImage } from '../../components/workbench/SamplePicker';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
 import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import {
@@ -18,11 +23,10 @@ import {
   runCanny5Steps,
 } from '../../core/algorithms/canny';
 import { runSlicInWorker } from '../../core/workers/cvWorkerClient';
-import { runSlicSuperpixels, type Point2D } from '../../core/algorithms/clustering';
+import type { Point2D } from '../../core/algorithms/clustering';
 import { rgbaToThumbDataUrl } from '../../core/thumbUtils';
 import {
   createSyntheticCalibrationImageData,
-  loadImageAsImageData,
 } from '../../core/assetLoader';
 import type { AlgorithmLabProps, PipelineStep, SampleImageItem } from '../../core/types';
 
@@ -119,100 +123,12 @@ const SLIC_STEPS: PipelineStep[] = [
   },
 ];
 
-interface SlicFrame {
-  rgba: Uint8ClampedArray | null;
-  labels?: Int32Array;
-  centers: Array<Point2D & { r?: number; g?: number; b?: number }>;
-  count: number;
-  ms: number;
-}
-
-const EMPTY_SLIC_FRAME: SlicFrame = { rgba: null, centers: [], count: 0, ms: 0 };
-
-function measureSlicDisplacement(labels: Int32Array, seeds: Point2D[], width: number) {
-  const sums = seeds.map(() => ({ x: 0, y: 0, count: 0 }));
-  for (let i = 0; i < labels.length; i++) {
-    const sum = sums[labels[i]];
-    if (!sum) continue;
-    sum.x += i % width;
-    sum.y += Math.floor(i / width);
-    sum.count++;
-  }
-
-  const vectors = seeds.map((seed, index) => {
-    const sum = sums[index];
-    const center = sum.count ? { x: sum.x / sum.count, y: sum.y / sum.count } : seed;
-    return { seed, center, distance: Math.hypot(center.x - seed.x, center.y - seed.y) };
-  });
-  let sumDistance = 0;
-  let farthest = 0;
-  for (let i = 0; i < vectors.length; i++) {
-    sumDistance += vectors[i].distance;
-    if (vectors[i].distance > vectors[farthest].distance) farthest = i;
-  }
-  return { vectors, average: sumDistance / Math.max(1, vectors.length), farthest };
-}
-
-// 简化 sRGB → CIELAB 转换，供 SLIC 5D 距离分解实时演算
-function rgbToLab(r: number, g: number, b: number): [number, number, number] {
-  const toLinear = (c: number) => {
-    const v = c / 255;
-    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-  };
-  const rl = toLinear(r);
-  const gl = toLinear(g);
-  const bl = toLinear(b);
-  let x = (rl * 0.4124 + gl * 0.3576 + bl * 0.1805) / 0.95047;
-  let y = rl * 0.2126 + gl * 0.7152 + bl * 0.0722;
-  let z = (rl * 0.0193 + gl * 0.1192 + bl * 0.9505) / 1.08883;
-  const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
-  x = f(x);
-  y = f(y);
-  z = f(z);
-  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
-}
-
-// 滞后连接逐圈扩散渲染：hop 内点亮强边缘种子与连通弱边缘，孤立弱边灰化熄灭
-function renderHysteresisDiffusion(
-  res: ReturnType<typeof runCanny5Steps>,
-  hop: number,
-  dark: boolean,
-): Uint8ClampedArray {
-  const n = res.width * res.height;
-  const out = new Uint8ClampedArray(n * 4);
-  const bg = dark ? [15, 21, 38] : [243, 246, 252];
-  for (let i = 0; i < n; i++) {
-    const cls = res.edgeClass[i];
-    const o = i * 4;
-    let c: number[] = bg;
-    if (cls === 2) {
-      c = dark ? [16, 235, 160] : [5, 150, 105];
-    } else if (cls === 1) {
-      c =
-        res.edgeHop[i] <= hop
-          ? dark
-            ? [251, 191, 36]
-            : [217, 119, 6]
-          : dark
-            ? [58, 64, 88]
-            : [210, 218, 230];
-    } else if (cls === 3) {
-      c = dark ? [86, 40, 58] : [224, 200, 210];
-    }
-    out[o] = c[0];
-    out[o + 1] = c[1];
-    out[o + 2] = c[2];
-    out[o + 3] = 255;
-  }
-  return out;
-}
-
 export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMode }) => {
   const focusedMode = focusMode === 'slic' || focusMode === 'canny' ? focusMode : undefined;
   const [selectedAlgo, setSubAlgo] = useState<'canny' | 'slic'>(initialView === 'slic' ? 'slic' : 'canny');
   const subAlgo = focusedMode ?? selectedAlgo;
   const [step, setStep] = useState(focusedMode ? 0 : subAlgo === 'slic' ? 1 : 4);
-  const [selectedSample, setSelectedSample] = useState('lena');
+  const { selectedSample, pickerProps } = useSampleImage(SAMPLES[0]);
   const [srcImg, setSrcImg] = useState<ImageData>(() =>
     createSyntheticCalibrationImageData(340, 250),
   );
@@ -228,9 +144,15 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
   const [compactness, setCompactness] = useState(22);
   const [slicIter, setSlicIter] = useState(6);
   const [showCenters, setShowCenters] = useState(true);
-  const [slicFrame, setSlicFrame] = useState<{ source: ImageData; key: string; frame: SlicFrame } | null>(null);
-  const slicKey = `${slicK}/${compactness}/${slicIter}`;
-  const slicState = slicFrame?.source === srcImg && slicFrame.key === slicKey ? slicFrame.frame : EMPTY_SLIC_FRAME;
+  const needsSlic = subAlgo === 'slic' && step > 0;
+  const task = useMemo(() => !needsSlic ? null : async (signal: AbortSignal): Promise<SlicFrame> => {
+    const result = await runSlicInWorker({
+      rgba: srcImg.data, width: srcImg.width, height: srcImg.height, K: slicK, compactness, iterations: slicIter,
+    }, { signal });
+    return { rgba: result.segmentedRgba, centers: result.centers, labels: result.labels,
+      count: result.superpixelCount, ms: result.elapsedMs };
+  }, [needsSlic, srcImg, slicK, compactness, slicIter]);
+  const { result: slicState = EMPTY_SLIC_FRAME, error: slicError, notice } = useSegmentationTask(task);
   const slicSpacing = Math.max(4, Math.round(Math.sqrt(srcImg.width * srcImg.height / slicK)));
   const slicSeeds = useMemo(() => {
     const seeds: Point2D[] = [];
@@ -246,19 +168,6 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
       : null,
     [subAlgo, step, slicState.labels, slicSeeds, srcImg.width],
   );
-  const displacementBands = useMemo(() => {
-    const bands = [
-      { label: '≤1 px', max: 1, color: 'var(--sem-inlier)', count: 0 },
-      { label: '1–3 px', max: 3, color: 'var(--accent-secondary)', count: 0 },
-      { label: '3–6 px', max: 6, color: 'var(--accent-primary)', count: 0 },
-      { label: '>6 px', max: Infinity, color: 'var(--sem-anchor)', count: 0 },
-    ];
-    for (const { distance } of slicDisplacement?.vectors ?? []) {
-      const band = bands.find(({ max }) => distance <= max);
-      if (band) band.count++;
-    }
-    return bands;
-  }, [slicDisplacement]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -275,18 +184,7 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    const item = SAMPLES.find((s) => s.id === selectedSample);
-    if (item) {
-      loadImageAsImageData(item.url, 340).then((img) => {
-        if (!cancelled) setSrcImg(img);
-      });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSample]);
+  const imageNotice = useLabImage(selectedSample.url, 340, setSrcImg);
 
   const cannyResult = useMemo(
     () =>
@@ -350,50 +248,10 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
   }, [cannyResult, effectiveHystHop]);
 
   // SLIC 点击超像素的 5D 距离分解（色彩 d_c、空间 d_s、紧致度 m、合成 D）
-  const slicDecomp = useMemo(() => {
-    if (subAlgo !== 'slic' || !slicProbe || !slicState.rgba) return null;
-    const { width: w, height: h } = srcImg;
-    const px = Math.max(0, Math.min(w - 1, slicProbe.x));
-    const py = Math.max(0, Math.min(h - 1, slicProbe.y));
-    const pIdx = (py * w + px) * 4;
-    const pr = srcImg.data[pIdx];
-    const pg = srcImg.data[pIdx + 1];
-    const pb = srcImg.data[pIdx + 2];
-    const assigned = slicState.centers[slicState.labels?.[pIdx / 4] ?? -1];
-    const cr = assigned?.r ?? slicState.rgba[pIdx];
-    const cg = assigned?.g ?? slicState.rgba[pIdx + 1];
-    const cb = assigned?.b ?? slicState.rgba[pIdx + 2];
-    // 轮廓模式的 Worker 仅返回中心点，保留最近中心近似。
-    let nearest = slicState.centers[0] ?? { x: px, y: py };
-    let nd = Infinity;
-    for (const c of slicState.centers) {
-      const d = (c.x - px) * (c.x - px) + (c.y - py) * (c.y - py);
-      if (d < nd) {
-        nd = d;
-        nearest = c;
-      }
-    }
-    const [l1, a1, b1] = rgbToLab(pr, pg, pb);
-    const [l2, a2, b2] = rgbToLab(cr, cg, cb);
-    const dc = Math.hypot(l1 - l2, a1 - a2, b1 - b2);
-    const center = assigned ?? nearest;
-    const ds = Math.hypot(px - center.x, py - center.y);
-    const S = slicSpacing;
-    const m = compactness;
-    const D = Math.sqrt(dc * dc + Math.pow(ds / S, 2) * m * m);
-    return {
-      px,
-      py,
-      pixel: [pr, pg, pb] as [number, number, number],
-      cluster: [cr, cg, cb] as [number, number, number],
-      center,
-      dc,
-      ds,
-      S,
-      m,
-      D,
-    };
-  }, [subAlgo, slicProbe, slicState, srcImg, compactness, slicSpacing]);
+  const slicDecomp = useMemo(
+    () => subAlgo === 'slic' ? inspectSlicPixel(slicProbe, slicState, srcImg, compactness, slicSpacing) : null,
+    [subAlgo, slicProbe, slicState, srcImg, compactness, slicSpacing],
+  );
 
   const cannyFlowNodes = useMemo(
     () => [
@@ -448,36 +306,14 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
     [srcImg, sigma, gaussianKernel, nmsPositiveCount, lowThresh, highThresh, cannyResult],
   );
 
-  // 分配与位移视图需要像素标签，复用同一轮真实 SLIC 结果；最终轮廓沿用 Worker。
-  const slicInspect = subAlgo === 'slic' && (step === 1 || step === 2);
-  const slicFinal = subAlgo === 'slic' && step === 3;
-  useEffect(() => {
-    if (!slicInspect && !slicFinal) return;
-    let cancelled = false;
-    const options = { K: slicK, compactness, iterations: slicIter };
-    const apply = (frame: SlicFrame) => {
-      if (!cancelled) setSlicFrame({ source: srcImg, key: slicKey, frame });
-    };
-    const timer = slicInspect ? window.setTimeout(() => {
-      const start = performance.now();
-      const result = runSlicSuperpixels(srcImg.data, srcImg.width, srcImg.height, options);
-      apply({ rgba: result.segmentedRgba, labels: result.labels, centers: result.centers,
-        count: result.superpixelCount, ms: performance.now() - start });
-    }, 45) : undefined;
-    if (slicFinal) {
-      runSlicInWorker({ rgba: srcImg.data, width: srcImg.width, height: srcImg.height, ...options })
-        .then((result) => apply({ rgba: result.segmentedRgba, centers: result.centers,
-          count: result.superpixelCount, ms: result.elapsedMs }));
-    }
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [slicInspect, slicFinal, srcImg, slicK, compactness, slicIter, slicKey]);
-
   // 播放动画：Canny 自动步进 1→5，SLIC 自动推进迭代次数 1→10
   useEffect(() => {
     if (!isPlaying) return;
+    if (slicError) {
+      setIsPlaying(false);
+      return;
+    }
+    if (needsSlic && !slicState.rgba) return;
     const interval = Math.max(180, Math.round(520 / speed));
     const id = window.setInterval(() => {
       if (subAlgo === 'canny') {
@@ -488,169 +324,13 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
       }
     }, interval);
     return () => window.clearInterval(id);
-  }, [isPlaying, subAlgo, speed]);
+  }, [isPlaying, subAlgo, speed, needsSlic, slicError, slicState.rgba]);
 
-  // 绘制画布
   useEffect(() => {
-    const c = canvasRef.current;
-    if (!c) return;
-    const w = srcImg.width;
-    const h = srcImg.height;
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext('2d');
-    if (!ctx) return;
-
-    if (subAlgo === 'canny') {
-      const buf =
-        step === 4 && showTriColor
-          ? renderHysteresisDiffusion(cannyResult, effectiveHystHop, darkSlot)
-          : renderCannyStepRgba(cannyResult, step, showTriColor);
-      ctx.putImageData(new ImageData(new Uint8ClampedArray(buf), w, h), 0, 0);
-
-      const px = probe.x;
-      const py = probe.y;
-      ctx.save();
-      ctx.strokeStyle = '#22D3EE';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(px + 0.5, Math.max(0, py - 8));
-      ctx.lineTo(px + 0.5, Math.min(h - 1, py + 8));
-      ctx.moveTo(Math.max(0, px - 8), py + 0.5);
-      ctx.lineTo(Math.min(w - 1, px + 8), py + 0.5);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
-      ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
-
-      // 滞后扩散：探针为弱保留边缘时绘制指向父像素的连接方向
-      if (step === 4 && probe.edgeClass === 1 && probe.edgeParentXY) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.95)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ctx.moveTo(px + 0.5, py + 0.5);
-        ctx.lineTo(probe.edgeParentXY[0] + 0.5, probe.edgeParentXY[1] + 0.5);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      if (step === 3) {
-        const positions = getCannyNmsNeighborPositions(w, h, px, py, probe.dirBucket);
-        ctx.fillStyle = '#F59E0B';
-        for (const [nx, ny] of positions) {
-          ctx.beginPath();
-          ctx.arc(nx + 0.5, ny + 0.5, 3.1, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      ctx.restore();
-    } else {
-      ctx.putImageData(srcImg, 0, 0);
-      if (step === 0) {
-        ctx.strokeStyle = 'rgba(6, 182, 212, 0.72)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        for (let x = slicSpacing; x < w; x += slicSpacing) {
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, h);
-        }
-        for (let y = slicSpacing; y < h; y += slicSpacing) {
-          ctx.moveTo(0, y);
-          ctx.lineTo(w, y);
-        }
-        ctx.stroke();
-        ctx.fillStyle = '#F59E0B';
-        for (const seed of slicSeeds) {
-          ctx.beginPath();
-          ctx.arc(seed.x, seed.y, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (step === 1 && slicState.labels && slicState.centers.length > 0) {
-        const probeX = Math.max(0, Math.min(w - 1, slicProbe?.x ?? Math.floor(w / 2)));
-        const probeY = Math.max(0, Math.min(h - 1, slicProbe?.y ?? Math.floor(h / 2)));
-        const label = slicState.labels[probeY * w + probeX];
-        const center = slicState.centers[label] ?? slicDecomp?.center ?? slicState.centers[0];
-        const focusLabel = label >= 0 ? label : Math.max(0, slicState.centers.indexOf(center));
-        const pixels = new Uint8ClampedArray(srcImg.data);
-        for (let i = 0; i < slicState.labels.length; i++) {
-          const offset = i * 4;
-          const active = slicState.labels[i] === focusLabel;
-          pixels[offset] = pixels[offset] * (active ? 0.53 : 0.58);
-          pixels[offset + 1] = pixels[offset + 1] * (active ? 0.53 : 0.58) + (active ? 86 : 0);
-          pixels[offset + 2] = pixels[offset + 2] * (active ? 0.53 : 0.58) + (active ? 100 : 0);
-        }
-        ctx.putImageData(new ImageData(pixels, w, h), 0, 0);
-        ctx.strokeStyle = '#FBBF24';
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(center.x - slicSpacing, center.y - slicSpacing, slicSpacing * 2, slicSpacing * 2);
-        ctx.fillStyle = '#FBBF24';
-        ctx.beginPath();
-        ctx.arc(center.x, center.y, 3, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (step === 2 && slicState.rgba && slicDisplacement) {
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(slicState.rgba), w, h), 0, 0);
-        ctx.fillStyle = darkSlot ? 'rgba(15,23,42,0.67)' : 'rgba(255,255,255,0.72)';
-        ctx.fillRect(0, 0, w, h);
-        for (const { seed, center, distance } of slicDisplacement.vectors) {
-          ctx.strokeStyle = darkSlot ? '#CBD5E1' : '#64748B';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(seed.x, seed.y, 2.4, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.strokeStyle = darkSlot ? '#22D3EE' : '#0891B2';
-          ctx.beginPath();
-          ctx.moveTo(seed.x, seed.y);
-          ctx.lineTo(center.x, center.y);
-          if (distance > 6) {
-            const angle = Math.atan2(center.y - seed.y, center.x - seed.x);
-            ctx.lineTo(center.x - 4 * Math.cos(angle - 0.45), center.y - 4 * Math.sin(angle - 0.45));
-            ctx.moveTo(center.x, center.y);
-            ctx.lineTo(center.x - 4 * Math.cos(angle + 0.45), center.y - 4 * Math.sin(angle + 0.45));
-          }
-          ctx.stroke();
-          ctx.fillStyle = darkSlot ? '#22D3EE' : '#0891B2';
-          ctx.beginPath();
-          ctx.arc(center.x, center.y, 2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else if (step === 3 && slicState.rgba) {
-        ctx.putImageData(new ImageData(new Uint8ClampedArray(slicState.rgba), w, h), 0, 0);
-      }
-
-      if (step === 3 && showCenters) {
-        ctx.fillStyle = '#F59E0B';
-        for (const pt of slicState.centers) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2.2, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-
-      // 点击超像素：黄色取样环 + 指向所属簇心的青色连线（5D 距离分解可视化）
-      if ((step === 1 || step === 3) && slicProbe && slicState.rgba) {
-        ctx.save();
-        ctx.strokeStyle = '#FDE047';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(slicProbe.x + 0.5, slicProbe.y + 0.5, 6, 0, Math.PI * 2);
-        ctx.stroke();
-        if (slicDecomp) {
-          ctx.setLineDash([3, 2]);
-          ctx.strokeStyle = '#22D3EE';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(slicProbe.x + 0.5, slicProbe.y + 0.5);
-          ctx.lineTo(slicDecomp.center.x + 0.5, slicDecomp.center.y + 0.5);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = '#22D3EE';
-          ctx.beginPath();
-          ctx.arc(slicDecomp.center.x + 0.5, slicDecomp.center.y + 0.5, 3, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-    }
+    if (canvasRef.current) drawSegmentation(canvasRef.current, {
+      subAlgo, step, srcImg, cannyResult, showTriColor, slicSpacing, slicSeeds, slicDisplacement,
+      slicState, showCenters, probe, darkSlot, effectiveHystHop, slicProbe, slicDecomp,
+    });
   }, [
     subAlgo,
     step,
@@ -825,6 +505,7 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={imageNotice}
       title={
         focusedMode === 'slic'
           ? 'SLIC 超像素贴合迭代'
@@ -912,12 +593,7 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
 
           <SamplePicker
             samples={SAMPLES}
-            selectedId={selectedSample}
-            onSelect={(item) => setSelectedSample(item.id)}
-            onUploadDataUrl={(url) => {
-              setSelectedSample('custom');
-              loadImageAsImageData(url, 340).then(setSrcImg);
-            }}
+            {...pickerProps}
           />
         </div>
       }
@@ -958,7 +634,7 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
                     ? `${slicSeeds.length} 个网格种子 · S=${slicSpacing}`
                     : slicState.rgba
                       ? `${slicState.count} 超像素 · Iter ${slicIter} · ${slicState.ms.toFixed(1)} ms`
-                      : '正在计算超像素…'
+                      : slicError ? '计算失败' : '正在计算超像素…'
               }
             >
               <div className="flex flex-wrap items-start justify-center gap-3">
@@ -990,166 +666,14 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
       }
       controlsSlot={
         <>
+          {notice}
           {subAlgo === 'canny' ? (
-            <div className="spectral-panel space-y-3 p-3.5 text-xs">
-              <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
-                Canny 高斯尺度与双阈值参数
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between">
-                  <span>高斯平滑标准差 σ</span>
-                  <span className="mono font-bold" style={{ color: 'var(--accent-primary)' }}>
-                    {sigma.toFixed(1)}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.5}
-                  max={3.5}
-                  step={0.1}
-                  value={sigma}
-                  onChange={(e) => setSigma(Number(e.target.value))}
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between">
-                  <span>低阈值 T_low（弱边缘下界）</span>
-                  <span className="mono font-bold" style={{ color: 'var(--sem-anchor)' }}>
-                    {lowThresh}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={8}
-                  max={120}
-                  value={lowThresh}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setLowThresh(v);
-                    if (v >= highThresh) setHighThresh(v + 10);
-                  }}
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between">
-                  <span>高阈值 T_high（强边缘种子下界）</span>
-                  <span className="mono font-bold" style={{ color: 'var(--sem-inlier)' }}>
-                    {highThresh}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={20}
-                  max={180}
-                  value={highThresh}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setHighThresh(Math.max(v, lowThresh + 4));
-                  }}
-                />
-              </div>
-
-              <label className="flex cursor-pointer items-center gap-2 pt-1">
-                <input
-                  type="checkbox"
-                  checked={showTriColor}
-                  onChange={(e) => setShowTriColor(e.target.checked)}
-                />
-                <span>开启「强 / 弱保留 / 孤立抑制」三色解剖着色</span>
-              </label>
-            </div>
+            <CannyControls sigma={sigma} lowThresh={lowThresh} highThresh={highThresh} showTriColor={showTriColor}
+              setSigma={setSigma} setLowThresh={setLowThresh} setHighThresh={setHighThresh} setShowTriColor={setShowTriColor} />
           ) : (
-            <div className="spectral-panel space-y-3 p-3.5 text-xs">
-              <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
-                SLIC 超像素参数控制
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between">
-                  <span>目标超像素数 K</span>
-                  <span className="mono font-bold" style={{ color: 'var(--accent-primary)' }}>
-                    K = {slicK} (实际 {slicSeeds.length})
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={16}
-                  max={220}
-                  step={8}
-                  value={slicK}
-                  onChange={(e) => setSlicK(Number(e.target.value))}
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between">
-                  <span>紧密度权重 M（空间规整 vs 贴边）</span>
-                  <span className="mono font-bold" style={{ color: 'var(--accent-secondary)' }}>
-                    M = {compactness}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={5}
-                  max={60}
-                  step={1}
-                  value={compactness}
-                  onChange={(e) => setCompactness(Number(e.target.value))}
-                />
-              </div>
-
-              <div>
-                <div className="mb-1 flex justify-between">
-                  <span>聚类迭代轮数 Iteration</span>
-                  <span className="mono font-bold">第 {slicIter} 轮</span>
-                </div>
-                <input
-                  type="range"
-                  min={1}
-                  max={10}
-                  step={1}
-                  value={slicIter}
-                  onChange={(e) => setSlicIter(Number(e.target.value))}
-                />
-              </div>
-
-              {safeStep === 2 && (
-                <div className="space-y-2 rounded-lg border p-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
-                  <div className="font-bold" style={{ color: 'var(--text-primary)' }}>质心位移分布</div>
-                  {slicDisplacement && slicDisplacement.vectors.length > 0 ? (
-                    <>
-                      <div className="mono flex flex-wrap justify-between gap-x-2">
-                        <span>{slicDisplacement.vectors.length} 个种子</span>
-                        <span>平均位移 Δ̄ = {slicDisplacement.average.toFixed(2)} px</span>
-                      </div>
-                      <div className="mono">
-                        最大位移 #{slicDisplacement.farthest + 1} · {slicDisplacement.vectors[slicDisplacement.farthest].distance.toFixed(2)} px
-                      </div>
-                      <div className="flex h-2 overflow-hidden rounded-full" aria-label="位移分布">
-                        {displacementBands.map(({ label, color, count }) => (
-                          <div key={label} title={`${label} · ${count} 个`}
-                            style={{ background: color, width: `${count * 100 / slicDisplacement.vectors.length}%` }} />
-                        ))}
-                      </div>
-                      <div className="mono grid grid-cols-2 gap-1 sm:grid-cols-4">
-                        {displacementBands.map(({ label, color, count }) => (
-                          <span key={label}><span className="mr-1 inline-block h-2 w-2 rounded-sm" style={{ background: color }} />{label} · {count}</span>
-                        ))}
-                      </div>
-                    </>
-                  ) : <div style={{ color: 'var(--text-muted)' }}>正在计算第 {slicIter} 轮的质心…</div>}
-                </div>
-              )}
-              {safeStep === 3 && (
-                <label className="flex cursor-pointer items-center gap-2 pt-1">
-                  <input type="checkbox" checked={showCenters} onChange={(e) => setShowCenters(e.target.checked)} />
-                  <span>叠加绘制超像素种子中心点</span>
-                </label>
-              )}
-            </div>
+            <SlicControls slicK={slicK} seedCount={slicSeeds.length} compactness={compactness} slicIter={slicIter}
+              safeStep={safeStep} showCenters={showCenters} slicDisplacement={slicDisplacement} slicError={slicError}
+              setSlicK={setSlicK} setCompactness={setCompactness} setSlicIter={setSlicIter} setShowCenters={setShowCenters} />
           )}
 
           {subAlgo === 'canny' && safeStep === 4 && maxHopTotal > 0 && (
@@ -1433,7 +957,9 @@ export const CannySlicLab: React.FC<AlgorithmLabProps> = ({ initialView, focusMo
           >
             {subAlgo === 'canny'
               ? `强边 ${cannyResult.counts.strong} · 弱保留 ${cannyResult.counts.weakKept} · 抑制 ${cannyResult.counts.weakSuppressed}`
-              : `${slicSeeds.length} 超像素 · 紧密度 M=${compactness} · ${slicState.ms.toFixed(1)} ms`}
+              : !needsSlic ? `${slicSeeds.length} 个种子`
+                : slicState.rgba ? `${slicState.count} 超像素 · 紧密度 M=${compactness} · ${slicState.ms.toFixed(1)} ms`
+                  : slicError ? '计算失败' : '计算中…'}
           </div>
         </div>
       }

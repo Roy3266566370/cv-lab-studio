@@ -14,9 +14,8 @@ from pathlib import Path
 
 import graphviz
 from docx import Document
-from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_TABLE_ALIGNMENT
-from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Pt, RGBColor
@@ -213,7 +212,7 @@ class Builder:
             run._r.append(el)
 
     # ---------------- 封面与目录
-    def cover(self) -> None:
+    def cover(self, entry_count: int) -> None:
         for _ in range(6):
             self.doc.add_paragraph()
         p = self.doc.add_paragraph()
@@ -225,18 +224,17 @@ class Builder:
         set_run_font(p.add_run('计算机视觉算法讲解手册'), size=30, bold=True, color=C_PRIMARY)
         p = self.doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        set_run_font(p.add_run('平台全部 6 大模块 · 20 个交互实验 · 24 个核心算法'), size=13, color=C_TEXT)
+        set_run_font(p.add_run(f'CH1–CH8 · 课程概论与 {entry_count} 个网页实验'), size=13, color=C_TEXT)
         p = self.doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        set_run_font(p.add_run('每个算法均附流程图、原理讲解、分步推导与平台观察指南'), size=11, color=C_MUTED)
-        for _ in range(12):
-            self.doc.add_paragraph()
+        set_run_font(p.add_run('按网页顺序查阅流程图、原理和实验观察指南'), size=11, color=C_MUTED)
         p = self.doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        para_spacing(p, before=96, after=0)
         set_run_font(p.add_run(_dt.date.today().strftime('%Y 年 %m 月')), size=11, color=C_MUTED)
-        self.page_break()
 
         h = self.doc.add_paragraph()
+        h.paragraph_format.page_break_before = True
         para_spacing(h, after=12)
         set_run_font(h.add_run('目  录'), size=18, bold=True, color=C_PRIMARY)
         p = self.doc.add_paragraph()
@@ -255,14 +253,12 @@ class Builder:
         end = OxmlElement('w:fldChar')
         end.set(qn('w:fldCharType'), 'end')
         p.add_run()._r.append(end)
-        self.page_break()
-
-    def page_break(self) -> None:
-        self.doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
 
     # ---------------- 内容块
-    def heading(self, text: str, level: int) -> None:
-        self.doc.add_heading(text, level=level)
+    def heading(self, text: str, level: int, *, start_page: bool = False) -> None:
+        heading = self.doc.add_heading(text, level=level)
+        if start_page:
+            heading.paragraph_format.page_break_before = True
 
     def para(self, text: str) -> None:
         p = self.doc.add_paragraph()
@@ -310,11 +306,15 @@ class Builder:
         tbl = self.doc.add_table(rows=1 + len(rows), cols=len(header))
         tbl.style = 'Table Grid'
         tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+        tbl.rows[0]._tr.get_or_add_trPr().append(OxmlElement('w:tblHeader'))
+        for row in tbl.rows:
+            row._tr.get_or_add_trPr().append(OxmlElement('w:cantSplit'))
         for j, h in enumerate(header):
             c = tbl.cell(0, j)
             set_cell_shading(c, 'E0E7FF')
             p = c.paragraphs[0]
             p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.keep_with_next = True
             set_run_font(p.add_run(h), size=10, bold=True, color=C_TEXT)
         for i, row in enumerate(rows, 1):
             for j, val in enumerate(row):
@@ -332,7 +332,9 @@ class Builder:
         from PIL import Image  # python-docx 依赖 Pillow，可直接使用
 
         w, h = Image.open(io.BytesIO(png)).size
-        max_w, max_h = 15.5, 17.5
+        max_w = 15.5
+        # Leave room for the chapter heading and introduction above its first diagram.
+        max_h = 13.5 if self.fig_no == 0 else 15.0
         width_cm = min(max_w, w / 200 * 2.54)
         if width_cm * h / w > max_h:
             width_cm = max_h * w / h
@@ -379,13 +381,11 @@ class Builder:
                 raise ValueError(f'unknown block {kind}')
 
     # ---------------- 算法小节
-    def algorithm(self, alg: dict) -> None:
-        self.heading(alg['title'], 2)
+    def algorithm(self, alg: dict, entry_number: int) -> None:
+        self.heading(f'{self.chapter}.{entry_number} {alg["title"]}', 2)
         meta = self.doc.add_paragraph()
         para_spacing(meta, after=6)
-        set_run_font(meta.add_run('对应实验：'), size=9.5, bold=True, color=C_MUTED)
-        set_run_font(meta.add_run(alg['lab']), size=9.5, color=C_MUTED)
-        set_run_font(meta.add_run('    计算引擎：'), size=9.5, bold=True, color=C_MUTED)
+        set_run_font(meta.add_run('计算引擎 '), size=9.5, bold=True, color=C_MUTED)
         set_run_font(meta.add_run(alg['engine']), size=9.5, color=C_MUTED)
         self.note('一句话理解', alg['oneline'], color='4F46E5', fill='EEF2FF')
         self.figure(alg['flow'], alg['flow_caption'])
@@ -394,11 +394,10 @@ class Builder:
     def module(self, mod: dict) -> None:
         self.chapter += 1
         self.fig_no = 0
-        self.page_break()
-        self.heading(f'第 {self.chapter} 章  {mod["title"]}', 1)
+        self.heading(f'第 {self.chapter} 章  {mod["title"]}', 1, start_page=True)
         self.blocks(mod.get('intro', []))
-        for alg in mod['algorithms']:
-            self.algorithm(alg)
+        for entry_number, alg in enumerate(mod['algorithms'], 1):
+            self.algorithm(alg, entry_number)
 
     def save(self) -> Path:
         OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -407,17 +406,18 @@ class Builder:
 
 
 def main() -> None:
+    chapters = MODS_A + MODS_B + MODS_C
+    entry_count = sum(len(chapter['algorithms']) for chapter in chapters)
     b = Builder()
-    b.cover()
-    b.heading('第 0 章  阅读指南与平台总览', 1)
+    b.cover(entry_count)
+    b.chapter = 1
+    b.heading('第 1 章  计算机视觉概论', 1, start_page=True)
     b.blocks(INTRO_BLOCKS)
-    b.figure(OVERVIEW_FLOW, '平台 6 大模块与课程章节的对应关系')
-    b.chapter = 0
-    for mod in MODS_A + MODS_B + MODS_C:
-        b.module(mod)
+    b.figure(OVERVIEW_FLOW, 'CH1–CH8 课程与网站章节')
+    for chapter in chapters:
+        b.module(chapter)
     out = b.save()
-    n_alg = sum(len(m['algorithms']) for m in MODS_A + MODS_B + MODS_C)
-    print(f'OK  {out}  modules={len(MODS_A + MODS_B + MODS_C)} algorithms={n_alg}')
+    print(f'OK  {out}  chapters={1 + len(chapters)} experiments={entry_count}')
 
 
 if __name__ == '__main__':

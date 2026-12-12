@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import type { PixelProbeInfo } from '../../core/types';
 
@@ -39,7 +39,6 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
   showTopBar = false,
 }) => {
   const [internalDark, setInternalDark] = useState(defaultDarkSlot);
-  const [autoProbe, setAutoProbe] = useState<PixelProbeInfo | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   // 悬浮工具栏宽度：用于让 X 轴标尺右侧留白，避免标尺刻度被按钮压住
@@ -63,43 +62,6 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     ro.observe(el);
     return () => ro.disconnect();
   }, [showTopBar]);
-
-  const handleMouseMove = useCallback(
-    (e: React.MouseEvent<HTMLDivElement>) => {
-      if (!enableAutoCanvasProbe) return;
-      const target = e.target as HTMLElement;
-      if (target instanceof HTMLCanvasElement) {
-        const rect = target.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-        const x = Math.max(
-          0,
-          Math.min(target.width - 1, Math.floor(((e.clientX - rect.left) / rect.width) * target.width)),
-        );
-        const y = Math.max(
-          0,
-          Math.min(target.height - 1, Math.floor(((e.clientY - rect.top) / rect.height) * target.height)),
-        );
-        try {
-          const ctx = target.getContext('2d', { willReadFrequently: true }) || target.getContext('2d');
-          if (ctx) {
-            const px = ctx.getImageData(x, y, 1, 1).data;
-            const r = px[0];
-            const g = px[1];
-            const b = px[2];
-            const gray = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-            const info: PixelProbeInfo = { x, y, r, g, b, gray };
-            setAutoProbe(info);
-            onCanvasProbe?.(info);
-          }
-        } catch {
-          // 跨域或特殊画布忽略自动探针异常
-        }
-      }
-    },
-    [enableAutoCanvasProbe, onCanvasProbe],
-  );
-
-  const activeProbe = externalProbe !== undefined ? externalProbe : autoProbe;
 
   const xTicks = [
     '0px',
@@ -190,7 +152,6 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
       {/* 核心画布视口 */}
       <div
         ref={stageRef}
-        onMouseMove={handleMouseMove}
         className="relative flex items-center justify-center overflow-hidden border transition-colors duration-300"
         style={{
           minHeight,
@@ -249,35 +210,8 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
           </div>
         )}
 
-        {/* 悬浮毛玻璃像素探针 HUD */}
-        {activeProbe && (
-          <div
-            className="mono pointer-events-none absolute right-3 bottom-2.5 flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] shadow-md backdrop-blur-md"
-            style={
-              isDark
-                ? {
-                    background: 'rgba(15, 23, 42, 0.84)',
-                    color: '#E2E8F0',
-                    borderColor: 'rgba(148, 163, 184, 0.28)',
-                  }
-                : {
-                    background: 'rgba(255, 255, 255, 0.88)',
-                    color: '#0F172A',
-                    borderColor: 'rgba(148, 163, 184, 0.35)',
-                  }
-            }
-          >
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-[3px] border border-black/20"
-              style={{ background: `rgb(${activeProbe.r}, ${activeProbe.g}, ${activeProbe.b})` }}
-            />
-            <span>
-              XY({activeProbe.x}, {activeProbe.y}) · RGB({activeProbe.r}, {activeProbe.g},{' '}
-              {activeProbe.b}) · G:{activeProbe.gray}
-              {activeProbe.extraLabel ? ` · ${activeProbe.extraLabel}` : ''}
-            </span>
-          </div>
-        )}
+        <ProbeHud stageRef={stageRef} isDark={isDark} probe={externalProbe}
+          enableAutoCanvasProbe={enableAutoCanvasProbe} onCanvasProbe={onCanvasProbe} />
       </div>
 
       {(captionLeft || captionRight) && (
@@ -294,3 +228,98 @@ export const CanvasViewport: React.FC<CanvasViewportProps> = ({
     </div>
   );
 };
+
+type ProbeProps = Pick<CanvasViewportProps, 'probe' | 'enableAutoCanvasProbe' | 'onCanvasProbe'> & {
+  stageRef: React.RefObject<HTMLDivElement | null>;
+  isDark: boolean;
+};
+
+// 探针状态只更新 HUD，连续移动时每帧只读取最后一个位置。
+function ProbeHud({ stageRef, isDark, probe, enableAutoCanvasProbe, onCanvasProbe }: ProbeProps) {
+  const [autoProbe, setAutoProbe] = useState<PixelProbeInfo | null>(null);
+  const enabled = enableAutoCanvasProbe && (probe === undefined || !!onCanvasProbe);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!enabled || !stage) {
+      setAutoProbe(null);
+      return;
+    }
+    let frame: number | null = null;
+    let latest: MouseEvent | null = null;
+
+    function readPixel() {
+      frame = null;
+      const event = latest;
+      latest = null;
+      const canvas = event?.target;
+      if (!event || !(canvas instanceof HTMLCanvasElement) || !stage?.contains(canvas)) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height || !canvas.width || !canvas.height) return;
+      const x = Math.max(0, Math.min(canvas.width - 1, Math.floor((event.clientX - rect.left) * canvas.width / rect.width)));
+      const y = Math.max(0, Math.min(canvas.height - 1, Math.floor((event.clientY - rect.top) * canvas.height / rect.height)));
+      let data: Uint8ClampedArray;
+      try {
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return;
+        data = ctx.getImageData(x, y, 1, 1).data;
+      } catch {
+        // 跨域或不支持读取的画布跳过本帧。
+        return;
+      }
+      const [r, g, b] = data;
+      const info = { x, y, r, g, b, gray: Math.round(0.299 * r + 0.587 * g + 0.114 * b) };
+      setAutoProbe(info);
+      onCanvasProbe?.(info);
+    }
+
+    function cancel() {
+      if (frame !== null) cancelAnimationFrame(frame);
+      frame = null;
+      latest = null;
+    }
+    function move(event: MouseEvent) {
+      if (!(event.target instanceof HTMLCanvasElement)) return cancel();
+      latest = event;
+      frame ??= requestAnimationFrame(readPixel);
+    }
+    stage.addEventListener('mousemove', move);
+    stage.addEventListener('mouseleave', cancel);
+    return () => {
+      cancel();
+      stage.removeEventListener('mousemove', move);
+      stage.removeEventListener('mouseleave', cancel);
+    };
+  }, [enabled, stageRef, onCanvasProbe]);
+
+  const activeProbe = probe !== undefined ? probe : enabled ? autoProbe : null;
+  if (!activeProbe) return null;
+  return (
+    <div
+      className="mono pointer-events-none absolute right-3 bottom-2.5 flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] shadow-md backdrop-blur-md"
+      style={
+        isDark
+          ? {
+              background: 'rgba(15, 23, 42, 0.84)',
+              color: '#E2E8F0',
+              borderColor: 'rgba(148, 163, 184, 0.28)',
+            }
+          : {
+              background: 'rgba(255, 255, 255, 0.88)',
+              color: '#0F172A',
+              borderColor: 'rgba(148, 163, 184, 0.35)',
+            }
+      }
+    >
+      <span
+        className="inline-block h-2.5 w-2.5 rounded-[3px] border border-black/20"
+        style={{ background: `rgb(${activeProbe.r}, ${activeProbe.g}, ${activeProbe.b})` }}
+      />
+      <span>
+        XY({activeProbe.x}, {activeProbe.y}) · RGB({activeProbe.r}, {activeProbe.g},{' '}
+        {activeProbe.b}) · G:{activeProbe.gray}
+        {activeProbe.extraLabel ? ` · ${activeProbe.extraLabel}` : ''}
+      </span>
+    </div>
+  );
+}

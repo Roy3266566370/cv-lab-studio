@@ -344,9 +344,9 @@ export const resnetVisuals = {
       <path d="M 35 56 Q 48 44 61 40 Q 66 39 75 37 Q 81 30 92 35 Q 98 27 111 29 L 120 28 Q 125 23 140 24 L 150 24 Q 158 20 177 20" stroke={emerald} strokeWidth="1.7" fill="none" />
       <Note x={51} y={75} color={indigo}>Loss</Note>
       <Note x={109} y={75} color={emerald}>Acc</Note>
-      <Note x={170} y={75}>200</Note>
+      <Note x={170} y={75}>终点</Note>
     </>,
-    '离线训练共 200 轮，观察损失下降和准确率上升',
+    '回放离线训练，观察损失下降和准确率上升',
   ),
   sm: isoVisual(<TopFive />, '将 100 个类别的 logits 转为概率'),
   out: isoVisual(<TopFive sorted />, '按概率排序输出前五个类别'),

@@ -11,7 +11,8 @@ import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import { SplitCompare } from '../../components/workbench/SplitCompare';
 import { MetricChart } from '../../components/charts/MetricChart';
 import { computeTransposedConv2D } from '../../core/algorithms/deconv';
-import { loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
+import { useLabJson } from '../../components/workbench/useLabResource';
+import { resolveAssetUrl } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
 
 interface FcnModelEntry {
@@ -38,55 +39,6 @@ interface FcnAssetPayload {
     fcn8: string;
   };
 }
-
-const FALLBACK_FCN: FcnAssetPayload = {
-  fullresAcc: { fcn32: 0.925766, fcn16: 0.969718, fcn8: 0.976258 },
-  models: {
-    fcn32: {
-      train_time_s: 1726.8,
-      eval: { loss: 0.1849, meanIoU: 0.5267, pixelacc: 0.9255 },
-      history: {
-        loss: [0.8556, 0.6034, 0.4841, 0.4122, 0.3435],
-        meanIoU: [0.1886, 0.3388, 0.4444, 0.5145, 0.5861],
-        pixelacc: [0.765, 0.8145, 0.8444, 0.8628, 0.8817],
-        val_loss: [0.6361, 0.5315, 0.5263, 0.489, 0.465],
-        val_meanIoU: [0.295, 0.402, 0.456, 0.498, 0.5267],
-        val_pixelacc: [0.82, 0.86, 0.89, 0.91, 0.9255],
-      },
-    },
-    fcn16: {
-      train_time_s: 1810.2,
-      eval: { loss: 0.112, meanIoU: 0.642, pixelacc: 0.9697 },
-      history: {
-        loss: [0.421, 0.285, 0.218, 0.176, 0.149],
-        meanIoU: [0.485, 0.562, 0.604, 0.628, 0.648],
-        pixelacc: [0.912, 0.938, 0.952, 0.961, 0.969],
-        val_loss: [0.35, 0.26, 0.21, 0.18, 0.16],
-        val_meanIoU: [0.51, 0.58, 0.61, 0.63, 0.642],
-        val_pixelacc: [0.92, 0.94, 0.955, 0.963, 0.9697],
-      },
-    },
-    fcn8: {
-      train_time_s: 1895.4,
-      eval: { loss: 0.089, meanIoU: 0.684, pixelacc: 0.9763 },
-      history: {
-        loss: [0.268, 0.192, 0.154, 0.128, 0.109],
-        meanIoU: [0.582, 0.629, 0.655, 0.672, 0.689],
-        pixelacc: [0.948, 0.961, 0.969, 0.973, 0.976],
-        val_loss: [0.24, 0.18, 0.15, 0.13, 0.11],
-        val_meanIoU: [0.59, 0.63, 0.66, 0.675, 0.684],
-        val_pixelacc: [0.95, 0.962, 0.97, 0.974, 0.9763],
-      },
-    },
-  },
-  images: {
-    input: 'data/m3-fcn/03_rider_input.png',
-    gt: 'data/m3-fcn/04_rider_ground_truth.png',
-    fcn32: 'data/m3-fcn/05_fcn32_pred_label.png',
-    fcn16: 'data/m3-fcn/05_fcn16_pred_label.png',
-    fcn8: 'data/m3-fcn/05_fcn8_pred_label.png',
-  },
-};
 
 const INPUT_2X2 = [
   [2, 1],
@@ -124,7 +76,7 @@ const STEPS: PipelineStep[] = [
   {
     id: 'rider-compare',
     title: 'Rider 掩码卷帘与收敛曲线',
-    summary: '对比真实实验骑手图在 FCN-32s(92.58%)、FCN-16s(96.97%)、FCN-8s(97.63%) 下的车轮与人体边界精细度',
+    summary: '对比真实实验骑手图在 FCN-32s、FCN-16s、FCN-8s 下的车轮与人体边界精细度',
     formulaTitle: '语义分割平均交并比 (mean IoU) 与全分辨率像素精度',
     formulaLatex: 'mIoU = (1 / C) · Σ_c TP_c / (TP_c + FP_c + FN_c)',
   },
@@ -149,7 +101,7 @@ const RiderCropCell: React.FC<{ url: string; relX: number; relY: number; label: 
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || failed) return;
     let cancelled = false;
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -174,7 +126,7 @@ const RiderCropCell: React.FC<{ url: string; relX: number; relY: number; label: 
     return () => {
       cancelled = true;
     };
-  }, [url, relX, relY]);
+  }, [url, relX, relY, failed]);
 
   return (
     <div className="text-center">
@@ -183,7 +135,7 @@ const RiderCropCell: React.FC<{ url: string; relX: number; relY: number; label: 
           className="mx-auto grid place-items-center rounded-md border text-[10px]"
           style={{ width: SIZE, height: SIZE, borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
         >
-          加载失败
+          <button type="button" className="cursor-pointer underline" onClick={() => setFailed(false)}>加载失败，重新加载</button>
         </div>
       ) : (
         <canvas
@@ -279,7 +231,10 @@ export const DeconvFcnLab: React.FC = () => {
   const [kernelWeight, setKernelWeight] = useState(1.0);
   const [cellStepIdx, setCellStepIdx] = useState(0);
 
-  const [fcnData, setFcnData] = useState<FcnAssetPayload>(FALLBACK_FCN);
+  const [fcnData, setFcnData] = useState<FcnAssetPayload | null>(null);
+  const assetNotice = useLabJson<FcnAssetPayload>('data/m3-fcn/fcn_data.json', setFcnData);
+  const accuracy = (variant: keyof FcnAssetPayload['fullresAcc']) =>
+    fcnData ? `${(fcnData.fullresAcc[variant] * 100).toFixed(2)}%` : '—';
   const [activeVariant, setActiveVariant] = useState<'fcn32' | 'fcn16' | 'fcn8'>('fcn8');
   const [compareBase, setCompareBase] = useState<'input' | 'gt' | 'fcn32'>('gt');
 
@@ -290,10 +245,6 @@ export const DeconvFcnLab: React.FC = () => {
   // Rider 局部 4× 放大取样中心（图片相对坐标，默认车轮区域）
   const [riderCrop, setRiderCrop] = useState<{ x: number; y: number }>({ x: 0.35, y: 0.72 });
   const showRiderCrop = true;
-
-  useEffect(() => {
-    loadJsonAsset<FcnAssetPayload>('data/m3-fcn/fcn_data.json', FALLBACK_FCN).then(setFcnData);
-  }, []);
 
   const kernelMatrix = useMemo(() => {
     return Array.from({ length: kSize }, (_, r) =>
@@ -315,7 +266,9 @@ export const DeconvFcnLab: React.FC = () => {
     deconvRes.steps[Math.min(cellStepIdx, deconvRes.steps.length - 1)];
 
   const chartOption = useMemo(() => {
-    const epochs = ['Epoch 1', 'Epoch 2', 'Epoch 3', 'Epoch 4', 'Epoch 5'];
+    if (!fcnData) return {};
+    const count = Math.max(...Object.values(fcnData.models).map(model => model.history.meanIoU.length));
+    const epochs = Array.from({ length: count }, (_, index) => `Epoch ${index + 1}`);
     return {
       tooltip: { trigger: 'axis' },
       legend: {
@@ -325,8 +278,8 @@ export const DeconvFcnLab: React.FC = () => {
       grid: { left: 44, right: 44, top: 34, bottom: 26 },
       xAxis: { type: 'category', data: epochs },
       yAxis: [
-        { type: 'value', name: 'mIoU', min: 0, max: 0.8 },
-        { type: 'value', name: 'Loss', min: 0, max: 1.0 },
+        { type: 'value', name: 'mIoU', min: 0, max: 1 },
+        { type: 'value', name: 'Loss', min: 0 },
       ],
       series: [
         {
@@ -409,7 +362,7 @@ export const DeconvFcnLab: React.FC = () => {
           : '单源覆盖，无重叠累加',
       verdictTone: bestN >= 2 ? 'danger' : 'neutral',
     };
-  } else if (step === 1) {
+  } else if (step === 1 && fcnData) {
     deconvLive = {
       label: `${activeVariant.toUpperCase()} 多尺度跳跃融合`,
       expression:
@@ -424,7 +377,7 @@ export const DeconvFcnLab: React.FC = () => {
       verdict: activeVariant === 'fcn32' ? '仅深层语义，边缘最粗' : '浅层 Pool3/4 注入恢复边缘细节',
       verdictTone: activeVariant === 'fcn32' ? 'danger' : 'success',
     };
-  } else if (step === 2) {
+  } else if (step === 2 && fcnData) {
     deconvLive = {
       label: '分割评价 · mean IoU 与像素精度',
       expression: 'mIoU = (1/C) · Σ_c TP_c / (TP_c + FP_c + FN_c)',
@@ -438,8 +391,9 @@ export const DeconvFcnLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={assetNotice}
       title="转置卷积展开动画 + FCN-32s / 16s / 8s 跳跃连接"
-      subtitle="上半区拆解可学习上采样（转置卷积）重叠累加原理，下半区联动真实实验骑手分割掩码与 5 轮精度曲线"
+      subtitle="上半区拆解可学习上采样（转置卷积）重叠累加原理，下半区联动真实实验骑手分割掩码与精度曲线"
       engine="L1+L3"
       steps={STEPS}
       currentStep={step}
@@ -451,9 +405,9 @@ export const DeconvFcnLab: React.FC = () => {
           onStepChange={setStep}
           liveMetrics={{
             up32: `演示 s=${stride}`,
-            o32: `${(fcnData.fullresAcc.fcn32 * 100).toFixed(2)}%`,
-            o16: `${(fcnData.fullresAcc.fcn16 * 100).toFixed(2)}%`,
-            o8: `${(fcnData.fullresAcc.fcn8 * 100).toFixed(2)}%`,
+            o32: accuracy('fcn32'),
+            o16: accuracy('fcn16'),
+            o8: accuracy('fcn8'),
           }}
         />
       }
@@ -484,7 +438,7 @@ export const DeconvFcnLab: React.FC = () => {
           captionRight={
             step === 0
               ? `2×2 输入 → ${deconvRes.outRows}×${deconvRes.outCols} 输出 (Stride=${stride}, K=${kSize})`
-              : `实测全分辨率精度: ${(fcnData.fullresAcc[activeVariant] * 100).toFixed(2)}%`
+              : `实测全分辨率精度 ${accuracy(activeVariant)}`
           }
         >
           {step === 0 && activeDeconvStep ? (
@@ -619,6 +573,8 @@ export const DeconvFcnLab: React.FC = () => {
                 </div>
               </div>
             </div>
+          ) : !fcnData ? (
+            <p>{assetNotice ? '分割数据不可用，可继续进行转置卷积实验。' : '正在加载分割数据…'}</p>
           ) : (
             <div className="flex w-full flex-col items-center gap-3">
               {/* 可点击的 FCN 跳跃连接拓扑 SVG */}
@@ -744,7 +700,7 @@ export const DeconvFcnLab: React.FC = () => {
                     ? 'Ground Truth 标准标注'
                     : compareBase === 'input'
                       ? 'Rider 原始图像'
-                      : 'FCN-32s 粗糙掩码 (92.58%)'
+                      : `FCN-32s 粗糙掩码 (${accuracy('fcn32')})`
                 }
                 rightLabel={`${activeVariant.toUpperCase()} 预测掩码 (${(
                   fcnData.fullresAcc[activeVariant] * 100
@@ -928,7 +884,7 @@ export const DeconvFcnLab: React.FC = () => {
                       <div className="font-bold">{name}</div>
                       <div className="text-[10px] opacity-75">{sub}</div>
                       <div className="mono mt-1 text-xs font-extrabold" style={{ color: 'var(--sem-inlier)' }}>
-                        {(fcnData.fullresAcc[key] * 100).toFixed(2)}%
+                        {accuracy(key)}
                       </div>
                     </button>
                   );
@@ -1033,12 +989,12 @@ export const DeconvFcnLab: React.FC = () => {
             className="mono rounded-md px-2 py-1.5 text-[11px]"
             style={{ background: 'var(--bg-surface-alt)', color: 'var(--text-muted)' }}
           >
-            当前 {activeVariant.toUpperCase()} · 全分辨率精度 {(fcnData.fullresAcc[activeVariant] * 100).toFixed(2)}% · mIoU{' '}
-            {fcnData.models[activeVariant].eval.meanIoU.toFixed(4)}
+            当前 {activeVariant.toUpperCase()} · 全分辨率精度 {accuracy(activeVariant)} · mIoU{' '}
+            {fcnData?.models[activeVariant].eval.meanIoU.toFixed(4) ?? '—'}
           </div>
         </div>
       }
-      stageFooterSlot={
+      stageFooterSlot={fcnData &&
         <ProcessFlowStrip
           title="上采样 + FCN 跳跃分镜胶片带（真实 Rider 实验图）"
           compact
@@ -1083,14 +1039,14 @@ export const DeconvFcnLab: React.FC = () => {
           ]}
         />
       }
-      bottomSlot={
+      bottomSlot={fcnData &&
         <div className="spectral-card p-5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-bold">
-              上机 4 真实训练日志：FCN-32s / 16s / 8s 五轮收敛曲线对照
+              上机 4 真实训练日志：FCN-32s / 16s / 8s 收敛曲线对照
             </div>
             <div className="mono text-xs" style={{ color: 'var(--text-muted)' }}>
-              全分辨率评估精度：FCN-32s 92.58% → FCN-16s 96.97% → FCN-8s 97.63%
+              全分辨率评估精度 · FCN-32s {accuracy('fcn32')} → FCN-16s {accuracy('fcn16')} → FCN-8s {accuracy('fcn8')}
             </div>
           </div>
           <MetricChart option={chartOption} height={240} />

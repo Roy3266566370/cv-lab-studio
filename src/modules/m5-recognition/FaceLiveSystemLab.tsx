@@ -1,3 +1,6 @@
+import { CameraDevicePicker } from '../../components/workbench/CameraDevicePicker';
+import { IMAGE_TYPES, useLocalImage } from '../../components/workbench/useLocalImage';
+import { useFaceCamera } from './useFaceCamera';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
@@ -175,6 +178,7 @@ export const FaceLiveSystemLab: React.FC = () => {
   const [progressStage, setProgressStage] = useState('');
   const [backend, setBackend] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [modelAttempt, setModelAttempt] = useState(0);
 
   // ===== 底库状态 =====
   const [gallery, setGallery] = useState<GalleryIdentity[]>([]);
@@ -189,7 +193,11 @@ export const FaceLiveSystemLab: React.FC = () => {
   const [inspectStage, setInspectStage] = useState<InspectStage>(3);
 
   const [imgEl, setImgEl] = useState<HTMLImageElement | null>(null);
-  const [imgKey, setImgKey] = useState<string>('');
+  const [source, setSource] = useState<{ key: string; url: string } | { key: 'upload'; image: HTMLImageElement }>(PRESET_SAMPLES[0]);
+  const imageUpload = useLocalImage();
+  const registrationUpload = useLocalImage();
+  const [imageError, setImageError] = useState(false);
+  const [imageAttempt, setImageAttempt] = useState(0);
   const [rawFaces, setRawFaces] = useState<DetectedFaceResult[]>([]);
   const [faces, setFaces] = useState<RecognizedFaceResult[]>([]);
   const [selectedFaceId, setSelectedFaceId] = useState<string | null>(null);
@@ -197,8 +205,6 @@ export const FaceLiveSystemLab: React.FC = () => {
   const [inferBusy, setInferBusy] = useState(false);
 
   // ===== 摄像头状态 =====
-  const [cameraActive, setCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState('');
   const [fps, setFps] = useState(0);
 
   // ===== 注册表单状态 =====
@@ -209,16 +215,12 @@ export const FaceLiveSystemLab: React.FC = () => {
   const [darkSlot, setDarkSlot] = useState(true);
 
   const stageCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
   const camCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const alignedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const camInputRef = useRef<HTMLCanvasElement | null>(null);
   const camFrameRef = useRef<HTMLCanvasElement | null>(null);
   const cameraFocusRef = useRef<DetectedFaceResult['box'] | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const camLoopRef = useRef<number | null>(null);
   const camInferringRef = useRef(false);
-  const cameraActiveRef = useRef(false);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const regUploadRef = useRef<HTMLInputElement | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -241,12 +243,16 @@ export const FaceLiveSystemLab: React.FC = () => {
   // 模型加载与预设底库冷启动
   // =====================================================================
   useEffect(() => {
+    let current = true;
     setLoadState('loading');
+    setProgressPct(0);
     loadFaceModels((stage, pct) => {
+      if (!current) return;
       setProgressStage(stage);
       setProgressPct(pct);
     })
       .then(async ({ backend: be }) => {
+        if (!current) return;
         setBackend(be);
         setLoadState('ready');
 
@@ -263,6 +269,7 @@ export const FaceLiveSystemLab: React.FC = () => {
             minConfidence: 0.3,
             withCrop: true,
           });
+          if (!current) return;
           if (detFaces.length > 0) {
             const best = detFaces.reduce((a, b) =>
               a.box.width * a.box.height >= b.box.width * b.box.height ? a : b,
@@ -291,10 +298,12 @@ export const FaceLiveSystemLab: React.FC = () => {
         }
       })
       .catch((err) => {
+        if (!current) return;
         setLoadState('error');
         setLoadError(err instanceof Error ? err.message : String(err));
       });
-  }, []);
+    return () => { current = false; };
+  }, [modelAttempt]);
 
   // 底库变化自动持久化
   useEffect(() => {
@@ -304,57 +313,40 @@ export const FaceLiveSystemLab: React.FC = () => {
   // =====================================================================
   // 图像识别：加载样图并运行真推理
   // =====================================================================
-  const runInferenceOn = useCallback(
-    async (img: HTMLImageElement, key: string) => {
-      setInferBusy(true);
-      try {
-        const { faces: detFaces, elapsedMs } = await detectAndEmbedFaces(img, {
-          detector: detectorRef.current,
-          minConfidence: minConfRef.current,
-          withCrop: true,
-        });
-        setRawFaces(detFaces);
-        setFaces(reapplyThreshold(detFaces, galleryRef.current, tauRef.current));
-        setLastInferMs(elapsedMs);
-        setImgKey(key);
-        if (detFaces.length > 0) setSelectedFaceId(detFaces[0].id);
-        else setSelectedFaceId(null);
-      } finally {
-        setInferBusy(false);
-      }
-    },
-    [],
-  );
-
-  const selectSample = useCallback(
-    async (key: string, url: string) => {
-      const img = await loadImageElement(url);
-      setImgEl(img);
-      await runInferenceOn(img, key);
-    },
-    [runInferenceOn],
-  );
-
-  // 模型就绪后自动加载默认合影样图
   useEffect(() => {
-    if (loadState === 'ready' && !imgEl && inputMode === 'image') {
-      selectSample('group', PRESET_SAMPLES[0].url).catch(() => {});
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadState]);
+    if (loadState !== 'ready' || inputMode !== 'image') return;
+    let current = true;
+    setInferBusy(true);
+    setImageError(false);
+    const infer = async () => {
+      try {
+        const img = 'image' in source ? source.image : await loadImageElement(source.url);
+        if (!current) return;
+        const { faces: detected, elapsedMs } = await detectAndEmbedFaces(img, {
+          detector, minConfidence: minConf, withCrop: true,
+        });
+        if (!current) return;
+        setImgEl(img);
+        setRawFaces(detected);
+        setFaces(reapplyThreshold(detected, galleryRef.current, tauRef.current));
+        setLastInferMs(elapsedMs);
+        setSelectedFaceId(detected[0]?.id ?? null);
+      } catch {
+        if (current) setImageError(true);
+      } finally {
+        if (current) setInferBusy(false);
+      }
+    };
+    void infer();
+    return () => {
+      current = false;
+    };
+  }, [source, detector, minConf, inputMode, loadState, imageAttempt]);
 
   // τ 或底库变化：毫秒级重判，无需重新推理
   useEffect(() => {
     setFaces(reapplyThreshold(rawFaces, gallery, tau));
   }, [rawFaces, gallery, tau]);
-
-  // 检测器/置信度变化：重新推理当前图片
-  useEffect(() => {
-    if (imgEl && inputMode === 'image' && loadState === 'ready') {
-      runInferenceOn(imgEl, imgKey).catch(() => {});
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detector, minConf]);
 
   // =====================================================================
   // 图像模式主画布绘制
@@ -367,7 +359,7 @@ export const FaceLiveSystemLab: React.FC = () => {
     const h = imgEl.naturalHeight;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
     ctx.drawImage(imgEl, 0, 0, w, h);
@@ -421,33 +413,19 @@ export const FaceLiveSystemLab: React.FC = () => {
   // =====================================================================
   // 摄像头实时刷脸
   // =====================================================================
-  const stopCamera = useCallback(() => {
-    cameraActiveRef.current = false;
-    if (camLoopRef.current != null) {
-      window.clearTimeout(camLoopRef.current);
-      camLoopRef.current = null;
-    }
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) track.stop();
-      streamRef.current = null;
-    }
-    if (videoRef.current) videoRef.current.srcObject = null;
+  const resetCamera = useCallback(() => {
     cameraFacesRef.current = [];
     cameraSelectedIdRef.current = null;
     cameraFocusRef.current = null;
     camFrameRef.current = null;
-    setCameraActive(false);
     setFps(0);
   }, []);
 
-  const camLoopTick = useCallback(async () => {
-    if (!cameraActiveRef.current) return;
-    const video = videoRef.current;
+  const processFrame = useCallback(async (video: HTMLVideoElement, isCurrent: () => boolean) => {
     const canvas = camCanvasRef.current;
-    if (video && canvas && video.readyState >= 2 && !camInferringRef.current) {
+    if (canvas && !camInferringRef.current) {
       camInferringRef.current = true;
       const t0 = performance.now();
-      const stream = streamRef.current;
       try {
         if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
           canvas.width = video.videoWidth;
@@ -466,7 +444,7 @@ export const FaceLiveSystemLab: React.FC = () => {
           minConfidence: minConfRef.current,
           withCrop: false,
         });
-        if (!cameraActiveRef.current || streamRef.current !== stream) return;
+        if (!isCurrent()) return;
         const recognized = reapplyThreshold(detFaces, galleryRef.current, tauRef.current);
 
         camInputRef.current = camFrameRef.current;
@@ -494,44 +472,10 @@ export const FaceLiveSystemLab: React.FC = () => {
         camInferringRef.current = false;
       }
     }
-    if (cameraActiveRef.current) {
-      camLoopRef.current = window.setTimeout(() => void camLoopTick(), 80);
-    }
   }, [paintCameraOverlay]);
 
-  const startCamera = useCallback(async () => {
-    setCameraError('');
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('当前环境不支持摄像头访问（需要 localhost 或 HTTPS 安全上下文），图片识别功能不受影响');
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, facingMode: 'user' },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      cameraActiveRef.current = true;
-      setCameraActive(true);
-      void camLoopTick();
-    } catch (err) {
-      setCameraError(
-        err instanceof DOMException && err.name === 'NotAllowedError'
-          ? '摄像头授权被拒绝：请在浏览器地址栏允许摄像头权限后重试；图片注册与识别功能不受影响'
-          : `摄像头启动失败：${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }, [camLoopTick]);
-
-  // 切模式/卸载时务必释放摄像头流
-  useEffect(() => {
-    if (inputMode !== 'camera') stopCamera();
-  }, [inputMode, stopCamera]);
-  useEffect(() => () => stopCamera(), [stopCamera]);
+  const { videoRef, startCamera, stopCamera, cameraActive, cameraPending, cameraError, devicePicker } =
+    useFaceCamera(inputMode === 'camera', processFrame, resetCamera);
 
   // 进入摄像头模式默认切换极速检测器
   useEffect(() => {
@@ -590,13 +534,11 @@ export const FaceLiveSystemLab: React.FC = () => {
   );
 
   const handleRegUpload = (file: File) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      void registerFromImage(img);
-      URL.revokeObjectURL(url);
-    };
-    img.src = url;
+    setRegMessage('');
+    registrationUpload.select(file, (_, image) => {
+      registrationUpload.clear();
+      void registerFromImage(image);
+    });
   };
 
   const captureFromCamera = useCallback(async () => {
@@ -751,6 +693,8 @@ export const FaceLiveSystemLab: React.FC = () => {
           ) : loadState === 'error' ? (
             <span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: 'rgba(225,29,72,0.1)', color: 'var(--sem-outlier)' }}>
               模型加载失败：{loadError}
+              <button type="button" className="ml-2 cursor-pointer underline"
+                onClick={() => setModelAttempt(n => n + 1)}>重新加载模型</button>
             </span>
           ) : (
             <span className="rounded-full px-2.5 py-1 text-[11px] font-bold" style={{ background: 'rgba(245,158,11,0.12)', color: 'var(--sem-anchor)' }}>
@@ -906,7 +850,7 @@ export const FaceLiveSystemLab: React.FC = () => {
               <input
                 ref={regUploadRef}
                 type="file"
-                accept="image/*"
+                accept={IMAGE_TYPES.join(',')}
                 className="hidden"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -914,6 +858,7 @@ export const FaceLiveSystemLab: React.FC = () => {
                   e.target.value = '';
                 }}
               />
+              {registrationUpload.error && <p role="alert" className="text-xs text-rose-700">{registrationUpload.error}</p>}
               {regMessage && (
                 <div className="rounded-lg px-2 py-1 text-[10.5px] leading-relaxed" style={{ background: 'rgba(245,158,11,0.1)', color: 'var(--text-secondary)' }}>
                   {regMessage}
@@ -950,6 +895,7 @@ export const FaceLiveSystemLab: React.FC = () => {
         {/* ===== 区域 B：主识别舞台 ===== */}
         <div className="xl:col-span-5">
           <CanvasViewport
+            enableAutoCanvasProbe={inputMode === 'image'}
             darkSlot={darkSlot}
             onDarkSlotChange={setDarkSlot}
             width={imgEl?.naturalWidth ?? 520}
@@ -971,6 +917,14 @@ export const FaceLiveSystemLab: React.FC = () => {
           >
             {inputMode === 'image' ? (
               <>
+                {imageUpload.error && <p role="alert" className="text-xs text-rose-700">{imageUpload.error}</p>}
+                {imageError && (
+                  <div role="alert" className="mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-950">
+                    图片加载或推理失败，当前未显示该图片的识别结果。
+                    <button type="button" className="ml-2 cursor-pointer font-bold underline"
+                      onClick={() => setImageAttempt(n => n + 1)}>重新加载</button>
+                  </div>
+                )}
                 {/* 快捷样图 + 上传 */}
                 <div className="mb-2 flex flex-wrap items-center gap-1.5">
                   {PRESET_SAMPLES.map((s) => (
@@ -978,10 +932,10 @@ export const FaceLiveSystemLab: React.FC = () => {
                       key={s.key}
                       type="button"
                       disabled={loadState !== 'ready' || inferBusy}
-                      onClick={() => void selectSample(s.key, s.url)}
+                      onClick={() => { imageUpload.clear(); setSource(s); }}
                       className="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50"
                       style={
-                        imgKey === s.key
+                        source.key === s.key
                           ? { borderColor: 'var(--accent-primary)', background: 'var(--accent-primary-soft)', color: 'var(--accent-primary)' }
                           : { borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }
                       }
@@ -1001,20 +955,11 @@ export const FaceLiveSystemLab: React.FC = () => {
                   <input
                     ref={uploadInputRef}
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_TYPES.join(',')}
                     className="hidden"
                     onChange={(e) => {
                       const f = e.target.files?.[0];
-                      if (f) {
-                        const url = URL.createObjectURL(f);
-                        const img = new Image();
-                        img.onload = () => {
-                          setImgEl(img);
-                          void runInferenceOn(img, 'upload');
-                          URL.revokeObjectURL(url);
-                        };
-                        img.src = url;
-                      }
+                      if (f) imageUpload.select(f, (_, image) => setSource({ key: 'upload', image }));
                       e.target.value = '';
                     }}
                   />
@@ -1026,6 +971,7 @@ export const FaceLiveSystemLab: React.FC = () => {
                 </div>
                 <canvas
                   ref={stageCanvasRef}
+                  hidden={imageError || inferBusy}
                   aria-label={FACE_STAGE_LABELS[inspectStage]}
                   onClick={handleStageClick}
                   className="max-h-[420px] max-w-full cursor-pointer rounded-lg shadow-md"
@@ -1034,7 +980,8 @@ export const FaceLiveSystemLab: React.FC = () => {
             ) : (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  {!cameraActive ? (
+                  <CameraDevicePicker {...devicePicker} />
+                  {!cameraActive && !cameraPending ? (
                     <button
                       type="button"
                       disabled={loadState !== 'ready'}
@@ -1051,12 +998,12 @@ export const FaceLiveSystemLab: React.FC = () => {
                       className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
                       style={{ background: 'var(--sem-outlier)' }}
                     >
-                      <CameraOff className="h-4 w-4" /> 停止摄像头
+                      <CameraOff className="h-4 w-4" /> {cameraPending ? '取消开启摄像头' : '停止摄像头'}
                     </button>
                   )}
                 </div>
                 {cameraError && (
-                  <div className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed" style={{ background: 'rgba(225,29,72,0.08)', color: 'var(--sem-outlier)' }}>
+                  <div role="alert" className="rounded-lg px-2.5 py-2 text-[11px] leading-relaxed" style={{ background: 'rgba(225,29,72,0.08)', color: 'var(--sem-outlier)' }}>
                     {cameraError}
                   </div>
                 )}

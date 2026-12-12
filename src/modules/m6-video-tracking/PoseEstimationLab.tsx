@@ -1,3 +1,4 @@
+import { useLabImage, useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -7,7 +8,6 @@ import { FormulaCodeCard, type LiveSubstitutionBlock } from '../../components/wo
 import { ProcessFlowStrip } from '../../components/workbench/ProcessFlowStrip';
 import { SamplePicker } from '../../components/workbench/SamplePicker';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
-import { loadImageAsImageData, loadJsonAsset } from '../../core/assetLoader';
 import { imageDataToThumbDataUrl } from '../../core/thumbUtils';
 import type { PipelineStep, SampleImageItem } from '../../core/types';
 import { POSE_FLOWCHART } from './flowcharts';
@@ -232,27 +232,14 @@ export const PoseEstimationLab: React.FC = () => {
   const openRef = useRef<HTMLCanvasElement | null>(null);
   const loupeRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<PoseCompareAsset>('data/m6-video/pose_compare.json')
-      .then(setAsset)
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<PoseCompareAsset>('data/m6-video/pose_compare.json', setAsset);
 
   const sample = useMemo(() => {
     if (!asset) return null;
     return asset.samples.find((s) => s.id === sampleId) ?? asset.samples[0] ?? null;
   }, [asset, sampleId]);
 
-  useEffect(() => {
-    if (!sample) return;
-    let cancelled = false;
-    loadImageAsImageData(sample.imageUrl, 640).then((data) => {
-      if (!cancelled) setImgData(data);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [sample]);
+  const imageNotice = useLabImage(sample?.imageUrl, 640, setImgData);
 
   // 离屏图像画布：主画布与 4× 放大镜共用同一份像素
   const imgCanvas = useMemo(() => {
@@ -396,7 +383,7 @@ export const PoseEstimationLab: React.FC = () => {
       kind: 'main' | 'alpha' | 'open' | 'loupe' | null,
     ) => {
       if (!canvas || !kind) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
 
       if (kind === 'loupe') {
@@ -662,6 +649,7 @@ export const PoseEstimationLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{assetNotice}{imageNotice}</>}
       title="人体姿态估计对比台：AlphaPose 17 点 vs OpenPose 25 点"
       subtitle="基于上机 7 真实双模型同图产物：Top-Down（COCO-17）与 Bottom-Up（BODY_25）关键点、置信度门控与足部细节对比"
       engine="L3+L1"

@@ -364,6 +364,45 @@ def parse_confusion_csv(csv_path: Path) -> list[list[int]]:
     return rows[-7:]
 
 
+def export_cifar_logits(cifar_root: Path, checkpoint: Path, sample_indices: list[int]) -> dict[int, list[float]]:
+    if not sample_indices:
+        return {}
+    worker = r'''
+import importlib.util
+import json
+import sys
+
+if any(importlib.util.find_spec(name) is None for name in ("torch", "torchvision")):
+    sys.exit(2)
+
+import torch
+from torchvision.datasets import CIFAR100
+from cifar_inference import load_model, test_transform
+
+torch.set_num_threads(2)
+dataset = CIFAR100("data", train=False, transform=test_transform(), download=False)
+model = load_model(sys.argv[1])
+indices = json.loads(sys.argv[2])
+images = torch.stack([dataset[i][0] for i in indices])
+with torch.inference_mode():
+    logits = model(images).tolist()
+print(json.dumps({i: [round(z, 6) for z in row] for i, row in zip(indices, logits)}, allow_nan=False))
+'''
+    if not checkpoint.exists() or not (cifar_root / "data/cifar-100-python/test").exists():
+        WARNINGS.append("CIFAR-100 缺少权重或测试集，无法导出温度实验所需的 logits")
+        return {}
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", worker, str(checkpoint), json.dumps(sample_indices)],
+        cwd=cifar_root, capture_output=True, text=True, encoding="utf-8",
+    )
+    if result.returncode == 2:
+        WARNINGS.append("CIFAR-100 缺少 PyTorch 或 torchvision，无法导出温度实验所需的 logits")
+        return {}
+    if result.returncode != 0:
+        raise RuntimeError(f"CIFAR-100 logits 导出失败：{result.stderr.strip()}")
+    return {int(index): row for index, row in json.loads(result.stdout.splitlines()[-1]).items()}
+
+
 def export_m2_classify() -> list[str]:
     out_dir = ensure_dir(DATA_DIR / "m2-classify")
     exported: list[str] = []
@@ -491,28 +530,36 @@ def export_m2_classify() -> list[str]:
                 if t_idx <= 250:
                     pred_by_idx[t_idx] = row
 
+        # manifest 中的文件名末尾是原始测试集索引。
+        sample_indices = [int(Path(item["file"]).stem.rsplit("-", 1)[-1]) for item in manifest_items]
+        logits_by_idx = export_cifar_logits(cifar_root, cifar_res / "best-model.pth", sample_indices)
         sample_cards = []
-        for item in manifest_items:
+        for item, t_idx in zip(manifest_items, sample_indices):
             fn = item["file"]
             src_img = cifar_root / "images" / fn
             if src_img.exists():
                 # CIFAR 原图 32x32 保持无损放大友好
                 save_resized_image(src_img, cifar_img_out / fn, max_side=128)
                 exported.append(f"data/m2-classify/cifar/{fn}")
-            # 从文件名提取测试索引 resnet18-test-00003.png -> 3
-            digits = "".join(ch for ch in fn.split("-")[-1] if ch.isdigit())
-            t_idx = int(digits) if digits else -1
             p_row = pred_by_idx.get(t_idx, {})
             top1_conf = float(p_row.get("confidence", 0.85))
             top5_raw = [int(x) for x in p_row.get("top5_indices", "").split() if x.isdigit()]
-            # 构造合理的归一化 Top-5 展示分布（Top-1 使用真实实验置信度，其余按序递减分配剩余概率）
-            rem = max(0.0, 1.0 - top1_conf)
-            weights_rest = [0.46, 0.26, 0.17, 0.11]
-            top5_list = []
-            for rank, cls_i in enumerate(top5_raw[:5]):
-                cls_name = classes[cls_i] if 0 <= cls_i < len(classes) else f"class_{cls_i}"
-                prob = top1_conf if rank == 0 else rem * weights_rest[rank - 1]
-                top5_list.append({"className": cls_name, "prob": round(prob, 4)})
+            logits = logits_by_idx.get(t_idx)
+            if logits is not None:
+                ranked = sorted(range(len(logits)), key=logits.__getitem__, reverse=True)[:5]
+                if ranked != top5_raw:
+                    raise ValueError(f"CIFAR-100 样本 #{t_idx} 的 Top-5 与原评估报告不一致")
+                weights = [math.exp(z - logits[ranked[0]]) for z in logits]
+                total = sum(weights)
+                top5_list = [{"className": classes[i], "prob": round(weights[i] / total, 6)} for i in ranked]
+                top1_conf = top5_list[0]["prob"]
+            else:
+                # 缺少完整 logits 的旧版资产仍可展示离线候选分布。
+                probs = [top1_conf, *(max(0.0, 1.0 - top1_conf) * w for w in (0.46, 0.26, 0.17, 0.11))]
+                top5_list = [
+                    {"className": classes[i] if 0 <= i < len(classes) else f"class_{i}", "prob": round(prob, 4)}
+                    for i, prob in zip(top5_raw, probs)
+                ]
 
             sample_cards.append(
                 {
@@ -522,6 +569,7 @@ def export_m2_classify() -> list[str]:
                     "predictedClass": p_row.get("predicted_class", item.get("label")),
                     "confidence": round(top1_conf, 4),
                     "top5": top5_list,
+                    **({"logits": logits} if logits is not None else {}),
                 }
             )
 
@@ -532,10 +580,11 @@ def export_m2_classify() -> list[str]:
                 "dataset": "CIFAR-100",
                 "epochs": 200,
                 "bestEpoch": c_metrics.get("checkpoint_epoch", 194),
-                "testAccuracy": 0.7603,
+                "testAccuracy": c_metrics.get("test_accuracy", 0.7603),
                 "top5Accuracy": c_metrics.get("top5_accuracy", 0.9297),
                 "testLoss": round(float(c_metrics.get("test_loss", 0.9589)), 4),
                 "history": epochs_data,
+                "classes": classes,
                 "samples": sample_cards,
             },
         )

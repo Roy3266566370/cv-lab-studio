@@ -1,3 +1,4 @@
+import { useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -14,7 +15,7 @@ import {
   runKalman2DTrace,
   type BodyJointFrame,
 } from '../../core/algorithms/kalman';
-import { loadJsonAsset, resolveAssetUrl } from '../../core/assetLoader';
+import { resolveAssetUrl } from '../../core/assetLoader';
 import type { PipelineStep } from '../../core/types';
 import { KALMAN_FLOWCHART } from './flowcharts';
 
@@ -98,11 +99,7 @@ export const KalmanTrackingLab: React.FC = () => {
   const sandboxRef = useRef<HTMLCanvasElement | null>(null);
   const jointRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<KalmanAsset>('data/m6-video/body_joint_kalman.json')
-      .then(setAsset)
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<KalmanAsset>('data/m6-video/body_joint_kalman.json', setAsset);
 
   const Q = Math.pow(10, qLog);
   const R = Math.pow(10, rLog);
@@ -172,7 +169,7 @@ export const KalmanTrackingLab: React.FC = () => {
     if (!canvas) return;
     canvas.width = SANDBOX_W;
     canvas.height = SANDBOX_H;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, SANDBOX_W, SANDBOX_H);
 
@@ -262,7 +259,7 @@ export const KalmanTrackingLab: React.FC = () => {
     if (!canvas || !asset || jointFilters.length === 0) return;
     canvas.width = JOINT_CANVAS_W;
     canvas.height = JOINT_CANVAS_H;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, JOINT_CANVAS_W, JOINT_CANVAS_H);
 
@@ -472,6 +469,7 @@ export const KalmanTrackingLab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={assetNotice}
       title="卡尔曼滤波沙盒 & 人体关节点去抖跟踪"
       subtitle="2D 常速度运动目标预测-更新实时沙盒（支持遮挡丢帧与协方差椭圆膨胀）+ 上机 7 真实 205 帧人体骨架实时去抖"
       engine="L1+L3"

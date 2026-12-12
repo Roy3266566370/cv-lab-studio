@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -43,6 +44,32 @@ afterEach(() => {
 });
 
 describe('课件章节导航', () => {
+  it('展开语义色图例时显示色块和示例图，收起后移除内容', () => {
+    // 加载实际样式，避免只检查 DOM 而漏掉 display: none 的回归。
+    const homeStyles = readFileSync('src/styles/home-atlas.css', 'utf8');
+    const { container } = render(
+      <MemoryRouter>
+        <style>{homeStyles}</style>
+        <HomeAtlas />
+      </MemoryRouter>,
+    );
+    const toggle = screen.getByRole('button', { name: /CV 视觉语义色图例/ });
+    const panel = () => container.querySelector('.ha-legend-body');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel()).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const body = panel()!;
+    expect(getComputedStyle(body).display).toBe('flex');
+    expect(body.querySelectorAll('.ha-swatch')).toHaveLength(7);
+    expect(body.querySelector('.ha-legend-demo svg')).toBeTruthy();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel()).toBeNull();
+  });
+
   it('展示 CH1 剧场、六张标准章节卡和 CH8 全宽特色卡', () => {
     render(<MemoryRouter><HomeAtlas /></MemoryRouter>);
     expect(screen.getByRole('heading', { name: '计算机视觉概述 · 从像素到语义理解的四层视觉抽象' })).toBeTruthy();

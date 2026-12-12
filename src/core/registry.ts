@@ -98,7 +98,7 @@ export const MODULE_REGISTRY: ModuleSpec[] = [
       {
         id: 'cifar-board',
         title: 'CIFAR-100 ResNet-18 看板',
-        subtitle: '200 轮收敛曲线最佳点追踪与 16 张真实测试样本 Top-5 概率分布',
+        subtitle: '收敛曲线最佳点追踪与 真实测试样本 Top-5 概率分布',
         engine: 'L3',
         defaultDarkSlot: false,
         tags: ['ResNet-18', '200 Epochs', 'Top-5 概率'],
@@ -140,7 +140,7 @@ export const MODULE_REGISTRY: ModuleSpec[] = [
         subtitle: '交互式转置卷积步长重叠展开网格与 FCN-32s/16s/8s 实测分割卷帘对比',
         engine: 'L1+L3',
         defaultDarkSlot: true,
-        tags: ['转置卷积', 'Skip Connection', '97.63% 精度'],
+        tags: ['转置卷积', 'Skip Connection', '像素精度'],
         component: DeconvFcnLab,
       },
     ],

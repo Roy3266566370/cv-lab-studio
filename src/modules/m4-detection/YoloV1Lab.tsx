@@ -1,3 +1,4 @@
+import { useLabImage, useLabJson } from '../../components/workbench/useLabResource';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlgorithmWorkbench } from '../../components/workbench/AlgorithmWorkbench';
 import { AlgorithmFlowchartPanel } from '../../components/workbench/AlgorithmFlowchartPanel';
@@ -10,7 +11,6 @@ import { SamplePicker } from '../../components/workbench/SamplePicker';
 import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar';
 import { SubStepScrubber } from '../../components/workbench/SubStepScrubber';
 import { runGreedyNms, runGreedyNmsTrace } from '../../core/algorithms/detection';
-import { loadImageAsImageData, loadJsonAsset } from '../../core/assetLoader';
 import type { NormalizedDetection, PipelineStep, SampleImageItem } from '../../core/types';
 
 interface YoloV1GtBox {
@@ -178,30 +178,17 @@ export const YoloV1Lab: React.FC = () => {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  useEffect(() => {
-    loadJsonAsset<YoloV1Asset>('data/m4-detection/yolov1/yolov1.json')
-      .then((data) => {
-        setAsset(data);
-        if (data.samples.length > 0) setSampleId(data.samples[0].id);
-      })
-      .catch(() => {});
-  }, []);
+  const assetNotice = useLabJson<YoloV1Asset>('data/m4-detection/yolov1/yolov1.json', (data) => {
+    setAsset(data);
+    if (data.samples.length > 0) setSampleId(data.samples[0].id);
+  });
 
   const sample = useMemo(
     () => asset?.samples.find((s) => s.id === sampleId) ?? asset?.samples[0] ?? null,
     [asset, sampleId],
   );
 
-  useEffect(() => {
-    if (!sample) return;
-    let alive = true;
-    loadImageAsImageData(sample.imageUrl, asset?.imageSize ?? 448).then((d) => {
-      if (alive) setImgData(d);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [sample, asset]);
+  const imageNotice = useLabImage(sample?.imageUrl, asset?.imageSize ?? 448, setImgData);
 
   const candidates = useMemo(() => {
     if (!asset || !sample) return [];
@@ -278,7 +265,7 @@ export const YoloV1Lab: React.FC = () => {
     const h = imgData.height;
     c.width = w;
     c.height = h;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     const S = asset.S;
     const imgSize = asset.imageSize;
@@ -555,6 +542,7 @@ export const YoloV1Lab: React.FC = () => {
 
   return (
     <AlgorithmWorkbench
+      resourceNotice={<>{assetNotice}{imageNotice}</>}
       title="选做实验 · YOLOv1 网格解码解剖台"
       subtitle="基于上机 5 选做项目 05-YOLOv1 真实产物：shapes 几何图形数据集 (1,7,7,15) 输出张量、网格标签编码与真实损失四分量"
       engine="L3+L1"
@@ -854,7 +842,7 @@ export const YoloV1Lab: React.FC = () => {
           {step === 4 && asset && (
             <div className="spectral-panel space-y-2 p-3.5 text-xs">
               <div className="font-bold" style={{ color: 'var(--text-secondary)' }}>
-                真实损失四分量（996 张测试图前向均值）
+                真实损失四分量（测试集前向均值）
               </div>
               {(
                 [

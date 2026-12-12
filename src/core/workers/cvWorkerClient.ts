@@ -1,133 +1,56 @@
-import { runImageMeanShift, runSlicSuperpixels } from '../algorithms/clustering';
-import type { CvWorkerRequest, CvWorkerResponse } from './cv.worker';
+import { computeTask, type CvResult, type CvTask, type MeanShiftParams, type SlicParams } from './cvTask';
 
-let sharedWorker: Worker | null = null;
-let reqSeq = 1;
-const pending = new Map<number, (resp: CvWorkerResponse) => void>();
+interface TaskOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
 
-function getWorker(): Worker | null {
-  if (typeof Worker === 'undefined') return null;
-  if (!sharedWorker) {
-    try {
-      sharedWorker = new Worker(new URL('./cv.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      sharedWorker.onmessage = (e: MessageEvent<CvWorkerResponse>) => {
-        const cb = pending.get(e.data.id);
-        if (cb) {
-          pending.delete(e.data.id);
-          cb(e.data);
-        }
+// 每个任务独占 Worker。同步像素循环无法接收取消消息，终止实例才会立即停止计算。
+async function runTask<T extends CvTask['type']>(
+  task: CvTask & { type: T },
+  { signal, timeoutMs = 15000 }: TaskOptions = {},
+): Promise<Extract<CvResult, { type: T }>> {
+  signal?.throwIfAborted();
+  type Result = Extract<CvResult, { type: T }>;
+  if (typeof Worker === 'undefined') return computeTask(task) as Result;
+  const worker = new Worker(new URL('./cv.worker.ts', import.meta.url), { type: 'module' });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
+  try {
+    return await new Promise<Result>((resolve, reject) => {
+      cancel = () => reject(signal?.reason ?? new DOMException('已取消计算', 'AbortError'));
+      signal?.addEventListener('abort', cancel, { once: true });
+      timer = setTimeout(() => reject(new Error('计算超时，请降低参数或重试')), timeoutMs);
+      worker.onerror = (event) => {
+        event.preventDefault();
+        reject(new Error(event.message || '计算线程运行失败'));
       };
-    } catch {
-      sharedWorker = null;
-    }
+      worker.onmessageerror = () => reject(new Error('无法读取计算结果'));
+      worker.onmessage = ({ data }: MessageEvent<CvResult>) => {
+        const pixels = task.width * task.height;
+        if (data?.type !== task.type || !(data.segmentedRgba instanceof Uint8ClampedArray)
+          || data.segmentedRgba.length !== pixels * 4 || !Number.isFinite(data.elapsedMs)
+          || (data.type === 'slic'
+            ? data.labels?.length !== pixels || !Array.isArray(data.centers) || !Number.isFinite(data.superpixelCount)
+            : !Number.isFinite(data.clusterCount))) {
+          reject(new Error('计算结果格式不正确'));
+          return;
+        }
+        resolve(data as Result);
+      };
+      worker.postMessage(task);
+    });
+  } finally {
+    clearTimeout(timer);
+    if (cancel) signal?.removeEventListener('abort', cancel);
+    worker.terminate();
   }
-  return sharedWorker;
 }
 
-export function runMeanShiftInWorker(params: {
-  rgba: Uint8ClampedArray;
-  width: number;
-  height: number;
-  spatialRadius: number;
-  colorRadius: number;
-  maxIter?: number;
-}): Promise<{ segmentedRgba: Uint8ClampedArray; clusterCount: number; elapsedMs: number }> {
-  const w = getWorker();
-  const maxIter = params.maxIter ?? 5;
-  if (!w) {
-    const t0 = performance.now();
-    const res = runImageMeanShift(
-      params.rgba,
-      params.width,
-      params.height,
-      params.spatialRadius,
-      params.colorRadius,
-      maxIter,
-    );
-    return Promise.resolve({
-      ...res,
-      elapsedMs: Number((performance.now() - t0).toFixed(1)),
-    });
-  }
-
-  return new Promise((resolve) => {
-    const id = reqSeq++;
-    pending.set(id, (resp) => {
-      if (resp.type === 'meanShiftImage') {
-        resolve({
-          segmentedRgba: resp.segmentedRgba,
-          clusterCount: resp.clusterCount,
-          elapsedMs: resp.elapsedMs,
-        });
-      }
-    });
-    const req: CvWorkerRequest = {
-      id,
-      type: 'meanShiftImage',
-      rgba: new Uint8ClampedArray(params.rgba),
-      width: params.width,
-      height: params.height,
-      spatialRadius: params.spatialRadius,
-      colorRadius: params.colorRadius,
-      maxIter,
-    };
-    w.postMessage(req);
-  });
+export function runMeanShiftInWorker(params: MeanShiftParams, options?: TaskOptions) {
+  return runTask({ ...params, type: 'meanShiftImage' }, options);
 }
 
-export function runSlicInWorker(params: {
-  rgba: Uint8ClampedArray;
-  width: number;
-  height: number;
-  K: number;
-  compactness: number;
-  iterations: number;
-}): Promise<{
-  segmentedRgba: Uint8ClampedArray;
-  superpixelCount: number;
-  centers: Array<{ x: number; y: number }>;
-  elapsedMs: number;
-}> {
-  const w = getWorker();
-  if (!w) {
-    const t0 = performance.now();
-    const res = runSlicSuperpixels(params.rgba, params.width, params.height, {
-      K: params.K,
-      compactness: params.compactness,
-      iterations: params.iterations,
-    });
-    return Promise.resolve({
-      segmentedRgba: res.segmentedRgba,
-      superpixelCount: res.superpixelCount,
-      centers: res.centers.map((c) => ({ x: c.x, y: c.y })),
-      elapsedMs: Number((performance.now() - t0).toFixed(1)),
-    });
-  }
-
-  return new Promise((resolve) => {
-    const id = reqSeq++;
-    pending.set(id, (resp) => {
-      if (resp.type === 'slic') {
-        resolve({
-          segmentedRgba: resp.segmentedRgba,
-          superpixelCount: resp.superpixelCount,
-          centers: resp.centers,
-          elapsedMs: resp.elapsedMs,
-        });
-      }
-    });
-    const req: CvWorkerRequest = {
-      id,
-      type: 'slic',
-      rgba: new Uint8ClampedArray(params.rgba),
-      width: params.width,
-      height: params.height,
-      K: params.K,
-      compactness: params.compactness,
-      iterations: params.iterations,
-    };
-    w.postMessage(req);
-  });
+export function runSlicInWorker(params: SlicParams, options?: TaskOptions) {
+  return runTask({ ...params, type: 'slic' }, options);
 }
