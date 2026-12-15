@@ -29,6 +29,9 @@ describe('normalizeFormulaToLatex 公式规范化', () => {
 
   it('连续 Unicode 上标合并为单个上标组，避免双上标', () => {
     expect(normalizeFormulaToLatex('M⁻¹')).toContain('M^{-1}');
+    expect(normalizeFormulaToLatex('W₂⁽ⁱ⁾')).toBe('W_{2}^{(i)}');
+    expect(normalizeFormulaToLatex('Fₗ₋₁')).toBe('F_{l-1}');
+    expect(normalizeFormulaToLatex('Iᴴˣᵂˣ³')).toBe('I^{H\\times W\\times 3}');
   });
 
   it('集合花括号转义，而上下标花括号保留为分组', () => {

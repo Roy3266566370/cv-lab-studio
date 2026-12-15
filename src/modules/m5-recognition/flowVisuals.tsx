@@ -156,6 +156,59 @@ const threshold = isoVisual(<IsoBarChart mode="distribution" label="τ" />, '阈
 const accepted = isoVisual(<Identity accepted />, '最近底库样本的距离通过门限，显示对应身份。');
 const unknown = isoVisual(<Identity accepted={false} />, '距离达到或超过阈值，输出 Unknown。');
 
+export const LBP_FACE_VISUALS = {
+  input: isoVisual(<FaceCard color={red} points={5} />),
+  gray: isoVisual(<>
+    <g transform="translate(54 38)"><FaceGlyph color={slate} /></g>
+    <g transform="translate(68 5) scale(.72 .9)"><IsoBarChart color={red} values={[2, 6, 9, 5, 7, 4, 3, 1]} /></g>
+  </>),
+  encode: isoVisual(<>
+    <IsoSheet x={66} y={18} w={84} h={54} fill={cyan} stroke={cyan} />
+    {[1, 0, 1, 1, 2, 0, 0, 1, 1].map((v, i) => <circle key={i}
+      cx={80 + i % 3 * 28} cy={25 + Math.floor(i / 3) * 18 - i % 3 * 3}
+      r={v === 2 ? 7 : 5} stroke={slate} fill={[slate, '#fff', red][v]} />)}
+  </>),
+  uniform: isoVisual(<>
+    {[65, 151].map((cx, j) => <g key={cx}>
+      <ellipse cx={cx} cy={65} rx={31} ry={4} fill={slate} opacity=".12" />
+      <circle cx={cx} cy={36} r={25} fill="none" stroke={j ? red : green} strokeWidth={2} />
+      {Array.from({ length: 8 }, (_, i) => <circle key={i} r={6} stroke={slate}
+        cx={cx + 25 * Math.cos(i * Math.PI / 4)} cy={36 + 25 * Math.sin(i * Math.PI / 4)}
+        fill={(j ? i % 2 : i < 4) ? slate : 'white'} />)}
+    </g>)}
+  </>),
+  blocks: isoVisual(<>
+    <g transform="translate(56 38)"><FaceGlyph color={slate} /></g>
+    <IsoSheet x={29} y={12} w={54} h={51} dy={0} fill={red} stroke={red} />
+    <g transform="translate(70 4) scale(.72 .9)"><IsoBarChart mode="vector" values={[2, 9, 3, 8, 3, 2, 7, 1]} /></g>
+  </>),
+  match: isoVisual(<IsoMatrixGrid size={5} mode="distance" color={green} />),
+};
+
+function AngleDiagram({ margin = false, unit = false }: { margin?: boolean; unit?: boolean }) {
+  return <>
+    <ellipse cx={108} cy={70} rx={46} ry={4} fill={slate} opacity=".12" />
+    <circle cx={108} cy={37} r={31} fill="#F8FAFC" stroke={slate} />
+    <path d="M77 37H139M108 6V68" stroke="#CBD5E1" />
+    <path d="M108 37L132 17M108 37L81 22" fill="none" stroke={red} strokeWidth={2} />
+    {margin && <path d="M108 37L98 8A31 31 0 0 1 118 8Z" fill="#F59E0B" opacity=".65" />}
+    {!unit && <path d="M123 37A15 15 0 0 0 119.5 27" stroke={cyan} strokeWidth={2} fill="none" />}
+    <circle cx={132} cy={17} r={4} fill={green} /><circle cx={81} cy={22} r={4} fill={red} />
+  </>;
+}
+
+export const ARCFACE_VISUALS = {
+  feature: isoVisual(<>
+    <g transform="translate(50 38)"><FaceGlyph color={red} /></g>
+    <g transform="translate(64 1) scale(.75 1)"><IsoBarChart mode="vector" color={cyan} /></g>
+  </>),
+  unit: isoVisual(<AngleDiagram unit />),
+  theta: isoVisual(<AngleDiagram />),
+  margin: isoVisual(<AngleDiagram margin />),
+  scale: isoVisual(<IsoBarChart values={[2, 4, 8, 12, 16]} color={red} />),
+  train: isoVisual(<IsoCluster color={green} />),
+};
+
 export const RETINAFACE_VISUALS = {
   in: faceInput, det: detection, dc: confidence, skip: rejectedDetection, sim: alignment,
   warp: isoVisual(

@@ -14,6 +14,8 @@ const SYMBOL_MAP: Record<string, string> = {
   '×': '\\times ',
   '·': '\\cdot ',
   '±': '\\pm ',
+  '¼': '\\frac{1}{4}',
+  '½': '\\frac{1}{2}',
   '∈': '\\in ',
   '∉': '\\notin ',
   '∪': '\\cup ',
@@ -101,6 +103,13 @@ const SUBSCRIPT_CHARS: Record<string, string> = {
   'ᵢ': 'i',
   'ⱼ': 'j',
   'ₖ': 'k',
+  'ₗ': 'l',
+  'ₘ': 'm',
+  'ₚ': 'p',
+  '꜀': 'c',
+  'ᵤ': 'u',
+  'ᵥ': 'v',
+  'ᵧ': 'y',
   'ₙ': 'n',
   'ₛ': 's',
   'ₜ': 't',
@@ -124,6 +133,10 @@ const SUPERSCRIPT_CHARS: Record<string, string> = {
   '⁽': '(',
   '⁾': ')',
   'ⁿ': 'n',
+  'ⁱ': 'i',
+  'ᴴ': 'H',
+  'ᵂ': 'W',
+  'ˣ': '\\times ',
 };
 
 const isAsciiLetter = (ch: string) => /[A-Za-z]/.test(ch);

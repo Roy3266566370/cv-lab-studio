@@ -1,5 +1,5 @@
 import { defineFlowchart } from '../../components/workbench/flowchartLayout';
-import { bovwVisuals, lenetVisuals, resnetVisuals } from './flowVisuals';
+import { alexnetVisuals, bovwVisuals, googlenetVisuals, lenetVisuals, resnetVisuals, vggVisuals } from './flowVisuals';
 
 const BOVW_LAB = 'src/modules/m2-classification/BovwLab.tsx';
 const LENET_ENGINE = 'src/core/algorithms/lenetInference.ts';
@@ -695,4 +695,191 @@ export const RESNET_FLOWCHART = defineFlowchart({
     ['x', 'add', '恒等捷径', undefined, 'below', true], ['add', 'relu'], ['relu', 'stack'],
     ['stack', 'gap'], ['gap', 'sm'], ['sm', 'out'], ['train', 'stack', undefined, undefined, 'below'],
   ],
+});
+
+function teachingCode(python: string[], pythonHighlight: number[], typescript: string[]) {
+  return { python, pythonHighlight, typescript, typescriptHighlight: [typescript.length - 1], sourceRef: 'src/core/algorithms/classicCnn.ts' };
+}
+
+export const ALEXNET_FLOWCHART = defineFlowchart({
+  id: 'alexnet-cnn', visualCards: 'compact', visuals: alexnetVisuals,
+  title: 'AlexNet 从大核卷积到分类',
+  subtitle: '追踪五层卷积与三层全连接，再分别检查梯度传递和训练期正则化。',
+  steps: ['8 层深度拓扑与大核输入', 'ReLU 激活与反传梯度对比', 'Dropout 随机失活与 FC 参数瓶颈'],
+  rows: [
+    [
+      {
+        id: 'stem', kind: 'io', label: '大核卷积', sublabel: 'Conv1 · 11×11', stepIndex: 0,
+        inputSpec: '224×224×3 彩色图像', outputSpec: '首层 96 个通道',
+        explanation: '首层补两圈零，以步长 4 扫描。改用 227 输入时去掉填充，得到相同的输出尺寸。',
+        formulaText: 'H_out = ⌊(H_in + 2P − K) / S⌋ + 1',
+        code: teachingCode(['h = 224', 'k, s, p = 11, 4, 2', 'out = (h + 2*p - k) // s + 1', 'shape = (out, out, 96)'], [2],
+          ['const size = (n: number) => Math.floor((n + 2 * padding - kernel) / stride) + 1;', 'const outH = spatial ? size(inH) : 1;']),
+      },
+      {
+        id: 'pool', kind: 'op', label: '卷积与最大池化', sublabel: 'Conv1 → Pool5', stepIndex: 0,
+        inputSpec: '卷积激活图', outputSpec: '末次池化的 256 张特征图',
+        explanation: '第 1、2、5 层卷积后做重叠最大池化。累计步长决定下一层窗口能再覆盖多少输入像素。',
+        formulaText: 'RF = RF_prev + (K − 1) · j_prev',
+        code: teachingCode(['rf, jump = 1, 1', 'for k, s in spatial_layers:', '    rf += (k - 1) * jump', '    jump *= s'], [2, 3],
+          ['const receptiveField = (previous?.receptiveField ?? 1) + (span - 1) * prevJump;', 'const jump = prevJump * stride;']),
+      },
+      {
+        id: 'relu', kind: 'key', label: '截断负响应', sublabel: 'ReLU', stepIndex: 1,
+        inputSpec: '线性响应 z', outputSpec: '非负激活',
+        explanation: '用 ReLU 替代易饱和的 Sigmoid 或 Tanh，正输入上的斜率恒为 1，有利于加快训练。零点导数约定取 0。',
+        formulaText: 'ReLU(z) = max(0, z)',
+        code: teachingCode(['def relu(z):', '    y = max(0, z)', '    slope = float(z > 0)', '    return y, slope'], [1, 2],
+          ['const relu = Math.max(0, z);']),
+      },
+    ], [
+      {
+        id: 'grad', kind: 'op', label: '梯度连乘', sublabel: '链式法则', stepIndex: 1,
+        inputSpec: '各层在同一点的导数', outputSpec: '经过 L 层的梯度残留',
+        explanation: '固定各层输入并忽略权重，仅观察激活项。Sigmoid 即使在最陡处，斜率也只有四分之一。',
+        formulaText: "g = (f′(z))^L",
+        code: teachingCode(['s = 1 / (1 + exp(-z))', 'd = s * (1 - s)', 'g = 1', 'for _ in range(L): g *= d'], [1, 3],
+          ['const derivative = [z > 0 ? 1 : 0, sigmoid * (1 - sigmoid), 1 - tanh ** 2];', 'const gradient = derivative.map(d => d ** depth);']),
+      },
+      {
+        id: 'drop', kind: 'key', label: '随机失活', sublabel: 'Inverted Dropout', stepIndex: 2,
+        inputSpec: '隐藏层激活和丢弃率 p', outputSpec: '缩放后的训练激活或原始推理激活',
+        explanation: '训练时让神经元减少对固定同伴的依赖，缓解过拟合。保留值放大后，重复采样的期望等于输入。',
+        formulaText: 'y_train = m · x / (1 − p)',
+        code: teachingCode(['def dropout(x, p, training):', '    if not training: return x', '    m = random() >= p', '    return m * x / (1 - p)'], [2, 3],
+          ['const mask = random() < p ? 0 : 1;', 'const train = mask * activation / (1 - p);', 'const output = isTraining ? train : activation;']),
+      },
+      {
+        id: 'fc', kind: 'out', label: '全连接分类', sublabel: 'FC6 → FC8', stepIndex: 2,
+        inputSpec: '展平的 Pool5 输出', outputSpec: '1000 类得分',
+        explanation: '首个全连接层为每个空间位置单独学习权重。先在通道内做全局平均，可以缩短分类器的输入向量。',
+        formulaText: 'P = (HWC + 1) · C_out',
+        code: teachingCode(['features = h * w * c', 'params = 0', 'for width in [4096, 4096, 1000]:', '    params += (features + 1) * width', '    features = width'], [3],
+          ["const fc6 = append('fc', 'FC6', 4096, 0);", "append('fc', 'FC7', 4096, 0);", "append('fc', 'FC8', 1000, 0);"]),
+      },
+    ],
+  ],
+  edges: [['stem', 'pool'], ['pool', 'relu'], ['relu', 'grad'], ['grad', 'drop'], ['drop', 'fc']],
+});
+
+export const VGG_FLOWCHART = defineFlowchart({
+  id: 'vgg-stack', visualCards: 'compact', visuals: vggVisuals,
+  title: 'VGG 从局部邻域到深层网络',
+  subtitle: '固定输出尺寸与通道数，比较相同感受野的两种实现，再核算完整网络。',
+  steps: ['3×3 堆叠感受野等价模拟', '参数量削减与非线性增益', 'VGG 家族与 FC 瓶颈'],
+  rows: [
+    [
+      {
+        id: 'kernel', kind: 'io', label: '中心点反投', sublabel: '3×3 邻域', stepIndex: 0,
+        inputSpec: '中心坐标 (4, 4)', outputSpec: '输入平面的闭区间',
+        explanation: '从输出点沿计算路径往回看，每增加一层 3×3 卷积，上下左右各多覆盖一格。',
+        formulaText: 'r = n',
+        code: teachingCode(['center = 4', 'radius = n', 'start = center - radius', 'end = center + radius'], [2, 3],
+          ['const radius = i + 1;', 'return { start: 4 - radius, end: 4 + radius, side: 2 * radius + 1 };']),
+      },
+      {
+        id: 'field', kind: 'key', label: '扩张感受野', sublabel: '步长恒为 1', stepIndex: 0,
+        inputSpec: 'n 层串联', outputSpec: '等效单核边长 K',
+        explanation: '不使用池化和空洞卷积时，边长从 1 开始逐层加 2。覆盖区域相同，学到的函数仍可不同。',
+        formulaText: 'RF_n = 2n + 1',
+        code: teachingCode(['rf = 1', 'for _ in range(n):', '    rf += 3 - 1', 'k = rf'], [2],
+          ['const equivKernel = 2 * stackCount + 1;']),
+      },
+      {
+        id: 'single', kind: 'op', label: '单层大核', sublabel: '一次非线性', stepIndex: 1,
+        inputSpec: '输入、输出均为 C 通道', outputSpec: '单层卷积权重数',
+        explanation: '每个输出通道要读取所有输入通道，核边长增加会使权重数按平方增长。这里忽略偏置。',
+        formulaText: 'P_single = K² C²',
+        code: teachingCode(['k = 2*n + 1', 'weights = k*k*c*c', 'macs = h*w*weights', 'activations = 1'], [1],
+          ['const singleParams = equivKernel ** 2 * channels ** 2;']),
+      },
+    ], [
+      {
+        id: 'stack', kind: 'key', label: '小核串联', sublabel: '逐层 ReLU', stepIndex: 1,
+        inputSpec: '等宽的 n 个卷积层', outputSpec: '节省比例和激活次数',
+        explanation: '小核串联的参数随层数线性增长，层间还可插入更多非线性变换。',
+        formulaText: 'P_stack / P_single = 9n / (2n + 1)²',
+        code: teachingCode(['weights = 9*n*c*c', 'macs = h*w*weights', 'saving = 1 - weights / single', 'activations = n'], [0, 2],
+          ['const stackParams = stackCount * 9 * channels ** 2;', 'const singleParams = equivKernel ** 2 * channels ** 2;', 'const paramReductionPct = (1 - stackParams / singleParams) * 100;']),
+      },
+      {
+        id: 'blocks', kind: 'op', label: '五个卷积块', sublabel: '每块末尾池化', stepIndex: 2,
+        inputSpec: '224×224×3', outputSpec: '五次下采样后的 512 通道特征',
+        explanation: '家族成员改变各块的卷积层数。3×3 卷积补一圈零保持尺寸，2×2 最大池化负责下采样。',
+        formulaText: 'H_i = H_0 / 2^i',
+        code: teachingCode(['for depth, width in blocks:', '    for _ in range(depth):', '        x = relu(conv3(x, width, pad=1))', '    x = max_pool(x, 2, 2)'], [2, 3],
+          ["const pool = append('pool', 'Pool' + (i + 1), 0, 2, 2);"]),
+      },
+      {
+        id: 'head', kind: 'out', label: '分类头占比', sublabel: '展平与全连接', stepIndex: 2,
+        inputSpec: '末块池化输出', outputSpec: '三层全连接参数占比',
+        explanation: '各变体的分类头尺寸相同，卷积层越多，分类头占总参数的比例越低。',
+        formulaText: '占比 = P_FC / P_total',
+        code: teachingCode(['dims = [h*w*c, 4096, 4096, 1000]', 'pairs = zip(dims, dims[1:])', 'fc = sum((a+1)*b for a,b in pairs)', 'share = fc / (fc + conv)'], [2, 3],
+          ['const fcSharePct = fcParams / totalParams * 100;']),
+      },
+    ],
+  ],
+  edges: [['kernel', 'field'], ['field', 'single'], ['single', 'stack'], ['stack', 'blocks'], ['blocks', 'head']],
+});
+
+export const GOOGLENET_FLOWCHART = defineFlowchart({
+  id: 'googlenet-inception', visualCards: 'compact', visuals: googlenetVisuals,
+  title: 'GoogLeNet 多尺度特征与分类头',
+  subtitle: '从 Inception v1 的 3a 模块出发，比较直接卷积与先降维的计算开销。',
+  steps: ['四路并行多尺度特征提取', '1×1 卷积瓶颈降维实算', 'GAP 替代大 FC 与五代 CNN 总结'],
+  rows: [
+    [
+      {
+        id: 'split', kind: 'io', label: '并行提取', sublabel: '三路卷积与池化', stepIndex: 0,
+        inputSpec: '同一张 H×W×C 特征图', outputSpec: '空间尺寸相同的四路响应',
+        explanation: '1×1 混合通道，3×3 与 5×5 捕捉不同尺度的邻域。最大池化保留局部强响应，使用步长 1 和填充对齐空间。',
+        formulaText: 'P = (K − 1) / 2',
+        code: teachingCode(['b1 = conv(x, 1)', 'b3 = conv(x, 3, pad=1)', 'b5 = conv(x, 5, pad=2)', 'bp = max_pool(x, 3, stride=1, pad=1)'], [1, 2, 3],
+          ["branch('1×1', 1, b1Out),", "branch('3×3', 3, b3Out, reduced ? b3Reduce : 0),", "branch('5×5', 5, b5Out, reduced ? b5Reduce : 0),"]),
+      },
+      {
+        id: 'concat', kind: 'key', label: '拼接通道', sublabel: 'Depth Concat', stepIndex: 0,
+        inputSpec: '四个特征张量', outputSpec: 'H×W×总通道数',
+        explanation: '对齐相同空间坐标，将各路特征依次排在通道轴上。每个分支的响应都得到保留。',
+        formulaText: 'C_out = C₁ + C₃ + C₅ + C_pool',
+        code: teachingCode(['paths = [b1, b3, b5, bp]', 'width = sum(t.shape[-1] for t in paths)', 'out = concatenate(paths, axis=-1)', 'assert out.shape[-1] == width'], [1, 2],
+          ['const totalOutC = branches.reduce((s, b) => s + b.outChannels, 0);']),
+      },
+      {
+        id: 'naive', kind: 'op', label: '直接卷积', sublabel: 'Naive', stepIndex: 1,
+        inputSpec: '未经压缩的通道', outputSpec: '基准乘加次数',
+        explanation: '大核直接读取全部输入通道。池化分支也保留全部通道，故拼接后可能比瓶颈版更宽。',
+        formulaText: 'MACs = HWK² C_in C_out',
+        code: teachingCode(['area = h*w', 'm3 = area * 9*c*out3', 'm5 = area * 25*c*out5', 'total = area*c*out1 + m3 + m5'], [1, 2],
+          ['const naive = module(false);']),
+      },
+    ], [
+      {
+        id: 'reduce', kind: 'key', label: '瓶颈降维', sublabel: '先做 1×1 投影', stepIndex: 1,
+        inputSpec: '输入通道 C 与中间通道 R', outputSpec: '投影与主卷积的合计开销',
+        explanation: '投影本身也需要乘加。中间通道足够少时，后续卷积节约的成本才会超过投影开销。',
+        formulaText: 'MACs = HW(CR + K² R C_out)',
+        code: teachingCode(['proj = c * r', 'main = k*k*r*out', 'macs = h*w*(proj + main)', 'ratio = 1 - macs / direct'], [0, 1, 2],
+          ['const projection = inC * reduce;', 'const conv = weights(kernel, reduce || inC, outChannels);', 'const macs = area * (projection + conv);']),
+      },
+      {
+        id: 'gap', kind: 'op', label: '全局平均池化', sublabel: 'GAP', stepIndex: 2,
+        inputSpec: '主干末端 7×7×1024', outputSpec: '每通道一个均值',
+        explanation: '对每个通道的所有位置求平均，保留通道语义。池化本身无需学习任何参数。',
+        formulaText: 'GAP_c = Σ_{y,x} F_c(y,x) / (HW)',
+        code: teachingCode(['h, w, c = x.shape', 'features = x.mean(axis=(0, 1))', 'assert features.size == c', 'params = (c + 1) * classes'], [1, 3],
+          ['const gapParams = dense(inC, numClasses);']),
+      },
+      {
+        id: 'classifier', kind: 'out', label: '分类头对照', sublabel: 'GAP + FC 与 3 FC', stepIndex: 2,
+        inputSpec: '相同的末端特征', outputSpec: '同类别数下的参数压缩倍数',
+        explanation: '与展平后使用两层 4096 维隐藏层相比，先平均再分类能大幅减少参数。多分支训练仍需保存各路中间激活。',
+        formulaText: '压缩倍数 = P_FC / P_GAP',
+        code: teachingCode(['flat = h*w*c', 'fc = (flat+1)*4096 + 4097*4096', 'fc += 4097*classes', 'ratio = fc / ((c+1)*classes)'], [1, 2, 3],
+          ['const fcParams = dense(flattened, 4096) + dense(4096, 4096) + dense(4096, numClasses);']),
+      },
+    ],
+  ],
+  edges: [['split', 'concat'], ['concat', 'naive'], ['naive', 'reduce'], ['reduce', 'gap'], ['gap', 'classifier']],
 });

@@ -1,7 +1,7 @@
 import { defineFlowchart } from '../../components/workbench/flowchartLayout';
 import {
   FASTER_RCNN_VISUALS, HOG_DESCRIPTOR_VISUALS, HOG_VISUALS, RCNN_VISUALS, VJ_VISUALS,
-  YOLO1_VISUALS, YOLO3_VISUALS,
+  YOLO1_VISUALS, YOLO2_VISUALS, YOLO3_VISUALS,
 } from './flowVisuals';
 
 export const VJ_FLOWCHART = defineFlowchart({
@@ -650,6 +650,131 @@ export const HOG_FLOWCHART = defineFlowchart({
     ["th", "out", "是", "yes"],
     ["th", "fp", "否", "no"],
   ],
+});
+
+const YOLO2_SOURCE = 'src/core/algorithms/yolov2.ts';
+
+export const YOLO2_FLOWCHART = defineFlowchart({
+  id: 'yolov2-anchor', visualCards: 'compact', visuals: YOLO2_VISUALS,
+  title: 'YOLOv2 单阶段检测与改进路径',
+  subtitle: '以 416 输入和 VOC 20 类为例。聚类在训练前完成，推理时直接使用学到的先验框。',
+  steps: ['Darknet-19 与 Passthrough', 'K-Means 先验框聚类', 'Sigmoid 有界定位', 'VOC2007 消融与演进'],
+  rows: [[
+    {
+      id: 'scale', kind: 'io', label: '多尺度输入', sublabel: '320–608 · 步长 32', stepIndex: 0,
+      inputSpec: '训练图像与归一化标注框', outputSpec: '边长为 32 倍数的图像批次',
+      explanation: '去掉全连接层后，训练每隔 10 个批次就能更换分辨率。将 448 换成 416，输出变成奇数网格，图像中心正好落在中心格内。',
+      formulaText: 'S = InputSize / 32',
+      code: {
+        python: [
+          'sizes = range(320, 609, 32)', 'if batch_id % 10 == 0:',
+          '    size = random.choice(sizes)', 'images = resize(batch, size)', 'S = size // 32',
+        ], pythonHighlight: [2, 4],
+        typescript: ['const gridS = inputSize / 32;'], typescriptHighlight: [0], sourceRef: YOLO2_SOURCE,
+      },
+    },
+    {
+      id: 'darknet', kind: 'op', label: 'Darknet-19', sublabel: 'BN · 1×1 / 3×3', stepIndex: 0,
+      inputSpec: '416×416×3', outputSpec: '26×26×512 与 13×13×1024',
+      explanation: '用 1×1 瓶颈压缩通道，再用 3×3 卷积提取特征。五次最大池化将总步幅放大到 32。检测时用卷积检测头替换第 19 层分类卷积。',
+      formulaText: 'P = k² C_{in} C_{out}, MACs = H W P',
+      code: {
+        python: [
+          'for i, block in enumerate(features):', '    x = block(x)  # 卷积、BN、激活',
+          '    if i == 4: shallow = x', '    if i < 5: x = max_pool(x, 2)', 'deep = conv3x3(conv3x3(x))',
+        ], pythonHighlight: [2, 3],
+        typescript: ['const kernel = index % 2 ? 1 : 3;', 'params += kernel ** 2 * channels * out;', 'channels = out;'],
+        typescriptHighlight: [1], sourceRef: YOLO2_SOURCE,
+      },
+    },
+    {
+      id: 'reorg', kind: 'key', label: 'Passthrough 重排', sublabel: '256 + 1024 通道', stepIndex: 0,
+      inputSpec: '浅层经 1×1 降维至 26×26×64', outputSpec: '拼接后 13×13×1280',
+      explanation: '每个 2×2 邻域按行拆成四组通道。重排保留全部元素，深层特征由此获得小目标的局部细节。',
+      formulaText: '2H × 2W × C → H × W × 4C',
+      code: {
+        python: [
+          'x = conv1x1(shallow, 64)', 'x = x.reshape(S, 2, S, 2, 64)',
+          'x = x.transpose(0, 2, 1, 3, 4)', 'skip = x.reshape(S, S, 256)', 'fused = concat([skip, deep], axis=-1)',
+        ], pythonHighlight: [2, 3, 4],
+        typescript: ['const subChannelSlot = (srcY % 2) * 2 + (srcX % 2);'],
+        typescriptHighlight: [0], sourceRef: YOLO2_SOURCE,
+      },
+    },
+    {
+      id: 'cluster', kind: 'key', label: 'K-Means 聚类', sublabel: '1 − IoU · 5 个 Anchor', stepIndex: 1,
+      inputSpec: '训练集标注框的宽高', outputSpec: '按面积排序的 K 个先验框',
+      explanation: '把框中心对齐，用交并比衡量形状匹配程度。欧氏距离受绝对尺寸影响，同样的宽高误差对小框的覆盖率影响更大。',
+      formulaText: 'd(box, centroid) = 1 − IoU(box, centroid)',
+      code: {
+        python: [
+          'centers = init_prior(boxes, K)', 'for _ in range(15):',
+          '    d = 1 - aligned_iou(boxes, centers)', '    ids = d.argmin(axis=1)',
+          '    centers = mean_wh(boxes, ids, centers)',
+        ], pythonHighlight: [2, 3, 4],
+        typescript: [
+          'const distance = (a: Size, b: Size) => metric === \'iou\'',
+          '  ? 1 - computeOriginAlignedIoU(a, b)', '  : Math.hypot(a.w - b.w, a.h - b.h);',
+        ], typescriptHighlight: [1, 2], sourceRef: YOLO2_SOURCE,
+      },
+    },
+  ], [
+    {
+      id: 'tensor', kind: 'data', label: '预测张量', sublabel: '13×13×125', stepIndex: 2,
+      inputSpec: '融合特征与每格 5 个先验框', outputSpec: '845 组预测，每组 25 个数',
+      explanation: '每个先验框独立预测四个位置参数、一个目标置信度和二十个类别分数。416 输入的候选数由 YOLOv1 的 98 增至 845。',
+      formulaText: '13×13×125 = 13×13×5×(20+5)',
+      code: {
+        python: [
+          'B, C = 5, 20', 'features = conv3x3(fused)', 'raw = conv1x1(features, B * (5 + C))',
+          'pred = raw.reshape(S, S, B, 5 + C)',
+        ], pythonHighlight: [2, 3],
+        typescript: ['const outputChannels = numAnchors * (5 + numClasses);', 'const candidateCount = gridS * gridS * numAnchors;'],
+        typescriptHighlight: [0, 1], sourceRef: YOLO2_SOURCE,
+      },
+    },
+    {
+      id: 'decode', kind: 'key', label: 'Sigmoid 有界定位', sublabel: '中心约束 · 指数缩放', stepIndex: 2,
+      inputSpec: '责任格、先验框与网络偏移', outputSpec: '中心、宽高与置信度',
+      explanation: '线性偏移会把中心推到远处，训练初期容易震荡。Sigmoid 把中心偏移压到 0 与 1 之间，框的边缘仍可跨格。',
+      formulaText: 'b_x = σ(t_x) + c_x, b_w = p_w e^{t_w}',
+      code: {
+        python: [
+          'bx = cx + sigmoid(tx)', 'by = cy + sigmoid(ty)', 'bw = pw * exp(tw)',
+          'bh = ph * exp(th)', 'confidence = sigmoid(to)',
+        ], pythonHighlight: [0, 1, 2],
+        typescript: ['const sigmaTx = sigmoid(tx);', 'const sigmaTy = sigmoid(ty);',
+          'const unboundedBx = cx + tx * pw;', 'const unboundedBy = cy + ty * ph;'],
+        typescriptHighlight: [0, 2], sourceRef: YOLO2_SOURCE,
+      },
+    },
+    {
+      id: 'nms', kind: 'op', label: '阈值初筛 + NMS', sublabel: '按类别去重', stepIndex: 3,
+      inputSpec: '候选框、目标置信度与类别概率', outputSpec: '保留的检测结果',
+      explanation: '先过滤低分框，再按类别保留高分框，抑制与其重叠过大的候选框。下一节可逐步回放 NMS。',
+      formulaText: 'score = σ(t_o) × P(class | object)',
+      code: {
+        python: [
+          'for c in classes:', '    scores = confidence * prob[:, c]', '    valid = scores >= threshold',
+          '    keep = nms(boxes[valid], scores[valid], iou_limit)', '    outputs[c] = boxes[valid][keep]',
+        ], pythonHighlight: [2, 3],
+      },
+    },
+    {
+      id: 'voc', kind: 'out', label: 'VOC2007 消融', sublabel: '544 输入 · 78.6 mAP', stepIndex: 3,
+      inputSpec: '逐项加入改进的九组实验', outputSpec: 'mAP 累计提高 15.2 个点',
+      explanation: '九组结果来自课件。训练中改变输入大小能平衡速度与精度，但一次推理仍只用一张预测图。YOLOv3 使用三个尺度改善小目标检测。',
+      formulaText: 'Δ mAP = 78.6 − 63.4 = 15.2',
+      code: {
+        python: [
+          'scores = [63.4, 65.8, 69.5, 69.2, 69.6,', '          74.4, 75.4, 76.8, 78.6]',
+          'gain = np.diff(scores)', 'total = scores[-1] - scores[0]',
+        ], pythonHighlight: [2, 3],
+      },
+    },
+  ]],
+  edges: [['scale', 'darknet'], ['darknet', 'reorg'], ['reorg', 'cluster'], ['cluster', 'tensor'],
+    ['tensor', 'decode'], ['decode', 'nms'], ['nms', 'voc']],
 });
 
 export const YOLO3_FLOWCHART = defineFlowchart({

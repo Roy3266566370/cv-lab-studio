@@ -188,17 +188,19 @@ export async function detectPoseOnVideo(
   numPoses = 1,
 ): Promise<LivePoseResult> {
   await ensurePoseOptions('VIDEO', numPoses);
+  if (!poseLandmarker) throw new Error('姿态模型已释放');
   const t0 = performance.now();
-  const result = poseLandmarker!.detectForVideo(video, nextVideoTimestamp());
+  const result = poseLandmarker.detectForVideo(video, nextVideoTimestamp());
   const inferenceMs = performance.now() - t0;
   return { poses: mapPoseLandmarks(result.landmarks), inferenceMs };
 }
 
-/** 静态图姿态推理 */
-export async function detectPoseOnImage(img: ImageSource): Promise<LivePoseResult> {
-  await ensurePoseOptions('IMAGE', poseNumPoses);
+/** 静态图姿态推理（默认最多检出 2 人，便于在多人合影中选出中央主体） */
+export async function detectPoseOnImage(img: ImageSource, numPoses = 2): Promise<LivePoseResult> {
+  await ensurePoseOptions('IMAGE', numPoses);
+  if (!poseLandmarker) throw new Error('姿态模型已释放');
   const t0 = performance.now();
-  const result = poseLandmarker!.detect(img);
+  const result = poseLandmarker.detect(img);
   const inferenceMs = performance.now() - t0;
   return { poses: mapPoseLandmarks(result.landmarks), inferenceMs };
 }
@@ -304,8 +306,9 @@ export async function detectObjectsOnVideo(
   scoreThreshold = 0.4,
 ): Promise<LiveDetectionResult> {
   await ensureDetectorOptions('VIDEO', scoreThreshold);
+  if (!objectDetector) throw new Error('检测模型已释放');
   const t0 = performance.now();
-  const result = objectDetector!.detectForVideo(video, nextVideoTimestamp());
+  const result = objectDetector.detectForVideo(video, nextVideoTimestamp());
   const inferenceMs = performance.now() - t0;
   return { detections: mapDetections(result.detections), inferenceMs };
 }
@@ -316,8 +319,9 @@ export async function detectObjectsOnImage(
   scoreThreshold = 0.4,
 ): Promise<LiveDetectionResult> {
   await ensureDetectorOptions('IMAGE', scoreThreshold);
+  if (!objectDetector) throw new Error('检测模型已释放');
   const t0 = performance.now();
-  const result = objectDetector!.detect(img);
+  const result = objectDetector.detect(img);
   const inferenceMs = performance.now() - t0;
   return { detections: mapDetections(result.detections), inferenceMs };
 }
@@ -381,4 +385,8 @@ export function disposeVisionRuntime(): void {
   objectDetector = null;
   poseLoading = null;
   detectorLoading = null;
+  poseMode = 'VIDEO';
+  poseNumPoses = 1;
+  detectorMode = 'VIDEO';
+  detectorScoreThreshold = 0.4;
 }

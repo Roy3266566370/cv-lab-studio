@@ -2,7 +2,7 @@ import { POSE_IDX, POSE_SKELETON_EDGES, type ActionFrameResult, type PoseLandmar
 import type { LiveDetection, OnlineMotUpdateResult } from '../../core/algorithms/liveMotTracker';
 
 export type InspectStage = 0 | 1 | 2 | 3 | 4;
-export type ActionPoints = Array<PoseLandmark2D & { rawX: number; rawY: number; extrapolated: boolean }>;
+export type ActionPoints = Array<PoseLandmark2D & { rawX: number; rawY: number; extrapolated: boolean; valid?: boolean }>;
 
 /** COCO 常见类别中文名（未收录的沿用模型原始英文名） */
 const CLASS_CN: Record<string, string> = {
@@ -62,108 +62,155 @@ export function drawActionOverlay(
   const mx = (nx: number) => (mirrored ? (1 - nx) * w : nx * w);
   const py = (ny: number) => ny * h;
 
-  if (stage === 1) {
-    ctx.strokeStyle = 'rgba(248,113,113,0.62)';
-    ctx.lineWidth = Math.max(1.5, w / 320);
-    ctx.beginPath();
+  const isDrawable = (p: ActionPoints[number] | undefined): p is ActionPoints[number] =>
+    Boolean(
+      p &&
+      p.valid !== false &&
+      Number.isFinite(p.x) &&
+      Number.isFinite(p.y) &&
+      p.x >= -0.05 &&
+      p.x <= 1.05 &&
+      p.y >= -0.05 &&
+      p.y <= 1.05,
+    );
+
+  const isRawDrawable = (p: ActionPoints[number] | undefined): p is ActionPoints[number] =>
+    Boolean(
+      p &&
+      p.valid !== false &&
+      !p.extrapolated &&
+      Number.isFinite(p.rawX) &&
+      Number.isFinite(p.rawY) &&
+      p.rawX >= -0.05 &&
+      p.rawX <= 1.05 &&
+      p.rawY >= -0.05 &&
+      p.rawY <= 1.05,
+    );
+
+  // 计算当前有效躯干尺度作为骨骼边长保险丝，拦截跨屏异常飞线
+  const ls = points[POSE_IDX.leftShoulder];
+  const rs = points[POSE_IDX.rightShoulder];
+  const lh = points[POSE_IDX.leftHip];
+  const rh = points[POSE_IDX.rightHip];
+  const torsoLen = isDrawable(ls) && isDrawable(rs) && isDrawable(lh) && isDrawable(rh)
+    ? Math.hypot((ls.x + rs.x) / 2 - (lh.x + rh.x) / 2, (ls.y + rs.y) / 2 - (lh.y + rh.y) / 2)
+    : 0;
+  const maxEdgeLen = torsoLen > 0.02 ? Math.max(0.45, torsoLen * 2.5) : 0.65;
+  const isEdgeLengthSane = (ax: number, ay: number, bx: number, by: number) =>
+    Math.hypot(ax - bx, ay - by) <= maxEdgeLen;
+
+  const hasDrawablePoints = points.some((p) => isDrawable(p));
+
+  if (hasDrawablePoints) {
+    if (stage === 1) {
+      ctx.strokeStyle = 'rgba(248,113,113,0.62)';
+      ctx.lineWidth = Math.max(1.5, w / 320);
+      ctx.beginPath();
+      for (const [a, b] of POSE_SKELETON_EDGES) {
+        const pa = points[a];
+        const pb = points[b];
+        if (!isRawDrawable(pa) || !isRawDrawable(pb)) continue;
+        if (!isEdgeLengthSane(pa.rawX, pa.rawY, pb.rawX, pb.rawY)) continue;
+        ctx.moveTo(mx(pa.rawX), py(pa.rawY));
+        ctx.lineTo(mx(pb.rawX), py(pb.rawY));
+      }
+      ctx.stroke();
+    }
+    // 原始抖动红点在推理与去抖步骤强制显示（仅绘制可见有效原始点）。
+    if (stage <= 2 || (stage === 4 && showRaw)) {
+      ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
+      for (const p of points) {
+        if (!isRawDrawable(p)) continue;
+        ctx.beginPath();
+        ctx.arc(mx(p.rawX), py(p.rawY), 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (stage === 1) return;
+
+    // 绿色卡尔曼平滑骨骼连线（仅连接两端均有效且长度合理的关节点）
+    ctx.strokeStyle = '#22C55E';
+    ctx.lineWidth = Math.max(2, w / 240);
+    ctx.lineCap = 'round';
     for (const [a, b] of POSE_SKELETON_EDGES) {
       const pa = points[a];
       const pb = points[b];
-      if (!pa || !pb) continue;
-      ctx.moveTo(mx(pa.rawX), py(pa.rawY));
-      ctx.lineTo(mx(pb.rawX), py(pb.rawY));
+      if (!isDrawable(pa) || !isDrawable(pb)) continue;
+      if (!isEdgeLengthSane(pa.x, pa.y, pb.x, pb.y)) continue;
+      ctx.beginPath();
+      ctx.moveTo(mx(pa.x), py(pa.y));
+      ctx.lineTo(mx(pb.x), py(pb.y));
+      ctx.stroke();
     }
-    ctx.stroke();
-  }
-  // 原始抖动红点在推理与去抖步骤强制显示。
-  if (stage <= 2 || (stage === 4 && showRaw)) {
-    ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
+
+    // 关节点：正常绿色实心点，低可见度短时外推点画琥珀色环
     for (const p of points) {
-      ctx.beginPath();
-      ctx.arc(mx(p.rawX), py(p.rawY), 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  if (stage === 1) return;
-
-  // 绿色卡尔曼平滑骨骼连线
-  ctx.strokeStyle = '#22C55E';
-  ctx.lineWidth = Math.max(2, w / 240);
-  ctx.lineCap = 'round';
-  for (const [a, b] of POSE_SKELETON_EDGES) {
-    const pa = points[a];
-    const pb = points[b];
-    if (!pa || !pb) continue;
-    ctx.beginPath();
-    ctx.moveTo(mx(pa.x), py(pa.y));
-    ctx.lineTo(mx(pb.x), py(pb.y));
-    ctx.stroke();
-  }
-
-  // 关节点：正常绿色实心点，低可见度外推点画琥珀色环
-  for (const p of points) {
-    const cx = mx(p.x);
-    const cy = py(p.y);
-    if (p.extrapolated) {
-      ctx.strokeStyle = '#F59E0B';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(cx, cy, 6, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.fillStyle = '#16A34A';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // 肘关节与膝关节实时角度标注（出镜/纯外推的膝踝跳过标注，避免半身视频出现伪角度）
-  if (stage === 3) {
-    const leftShoulder = points[POSE_IDX.leftShoulder];
-    const rightShoulder = points[POSE_IDX.rightShoulder];
-    const leftHip = points[POSE_IDX.leftHip];
-    const rightHip = points[POSE_IDX.rightHip];
-    if (leftShoulder && rightShoulder && leftHip && rightHip) {
-      ctx.strokeStyle = '#FDE047';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(mx((leftShoulder.x + rightShoulder.x) / 2), py((leftShoulder.y + rightShoulder.y) / 2));
-      ctx.lineTo(mx((leftHip.x + rightHip.x) / 2), py((leftHip.y + rightHip.y) / 2));
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-  }
-  if (stage === 3 || (stage === 4 && showAngles)) {
-    const kneeVisible = (kneeIdx: number, ankleIdx: number) => {
-      const k = points[kneeIdx];
-      const a = points[ankleIdx];
-      if (!k || !a) return false;
-      return !k.extrapolated && !a.extrapolated && k.y <= 0.98 && a.y <= 0.985;
-    };
-    const labels: Array<{ idx: number; text: string }> = [
-      { idx: POSE_IDX.leftElbow, text: `${Math.round(result.angles.leftElbowDeg)}°` },
-      { idx: POSE_IDX.rightElbow, text: `${Math.round(result.angles.rightElbowDeg)}°` },
-    ];
-    if (kneeVisible(POSE_IDX.leftKnee, POSE_IDX.leftAnkle)) {
-      labels.push({ idx: POSE_IDX.leftKnee, text: `${Math.round(result.angles.leftKneeDeg)}°` });
-    }
-    if (kneeVisible(POSE_IDX.rightKnee, POSE_IDX.rightAnkle)) {
-      labels.push({ idx: POSE_IDX.rightKnee, text: `${Math.round(result.angles.rightKneeDeg)}°` });
-    }
-    ctx.font = w < 420 ? 'bold 10px monospace' : 'bold 12px monospace';
-    ctx.textBaseline = 'middle';
-    for (const { idx, text } of labels) {
-      const p = points[idx];
-      if (!p) continue;
-      const cx = Math.min(w - 36, mx(p.x) + 8);
+      if (!isDrawable(p)) continue;
+      const cx = mx(p.x);
       const cy = py(p.y);
-      const tw = ctx.measureText(text).width + 8;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.fillRect(cx, cy - 9, tw, 18);
-      ctx.fillStyle = '#FDE68A';
-      ctx.fillText(text, cx + 4, cy);
+      if (p.extrapolated) {
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#16A34A';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 肘关节与膝关节实时角度标注（仅在对应三点均有效且非纯外推时标注，避免半身或漏检出现伪角度）
+    if (stage === 3) {
+      if (isDrawable(ls) && isDrawable(rs) && isDrawable(lh) && isDrawable(rh)) {
+        ctx.strokeStyle = '#FDE047';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(mx((ls.x + rs.x) / 2), py((ls.y + rs.y) / 2));
+        ctx.lineTo(mx((lh.x + rh.x) / 2), py((lh.y + rh.y) / 2));
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    if (stage === 3 || (stage === 4 && showAngles)) {
+      const jointTripletVisible = (aIdx: number, bIdx: number, cIdx: number, checkLowerFrame = false) => {
+        const a = points[aIdx];
+        const b = points[bIdx];
+        const c = points[cIdx];
+        if (!isDrawable(a) || !isDrawable(b) || !isDrawable(c)) return false;
+        if (a.extrapolated || b.extrapolated || c.extrapolated) return false;
+        if (checkLowerFrame && (b.y > 0.98 || c.y > 0.985)) return false;
+        return true;
+      };
+      const labels: Array<{ idx: number; text: string }> = [];
+      if (jointTripletVisible(POSE_IDX.leftShoulder, POSE_IDX.leftElbow, POSE_IDX.leftWrist)) {
+        labels.push({ idx: POSE_IDX.leftElbow, text: `${Math.round(result.angles.leftElbowDeg)}°` });
+      }
+      if (jointTripletVisible(POSE_IDX.rightShoulder, POSE_IDX.rightElbow, POSE_IDX.rightWrist)) {
+        labels.push({ idx: POSE_IDX.rightElbow, text: `${Math.round(result.angles.rightElbowDeg)}°` });
+      }
+      if (jointTripletVisible(POSE_IDX.leftHip, POSE_IDX.leftKnee, POSE_IDX.leftAnkle, true)) {
+        labels.push({ idx: POSE_IDX.leftKnee, text: `${Math.round(result.angles.leftKneeDeg)}°` });
+      }
+      if (jointTripletVisible(POSE_IDX.rightHip, POSE_IDX.rightKnee, POSE_IDX.rightAnkle, true)) {
+        labels.push({ idx: POSE_IDX.rightKnee, text: `${Math.round(result.angles.rightKneeDeg)}°` });
+      }
+      ctx.font = w < 420 ? 'bold 10px monospace' : 'bold 12px monospace';
+      ctx.textBaseline = 'middle';
+      for (const { idx, text } of labels) {
+        const p = points[idx];
+        if (!isDrawable(p)) continue;
+        const tw = ctx.measureText(text).width + 8;
+        const cx = Math.max(6, Math.min(w - tw - 6, mx(p.x) + 8));
+        const cy = Math.max(36, Math.min(h - 12, py(p.y)));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(cx, cy - 9, tw, 18);
+        ctx.fillStyle = '#FDE68A';
+        ctx.fillText(text, cx + 4, cy);
+      }
     }
   }
 
@@ -171,7 +218,10 @@ export function drawActionOverlay(
 
   // 画面顶部居中动作胶囊（窄画幅自适应字号与最大宽度，避免右侧裁切）
   const compact = w < 420;
-  const pill = `当前动作：${result.labelCn} (${Math.round(result.confidence * 100)}%) · 深蹲 ${result.counters.squat} · 举双手 ${result.counters.handsUp} · 挥手 ${result.counters.wave}`;
+  const poseDetected = result.hasPose !== false && hasDrawablePoints;
+  const pill = poseDetected
+    ? `当前动作：${result.labelCn} (${Math.round(result.confidence * 100)}%) · 深蹲 ${result.counters.squat} · 举双手 ${result.counters.handsUp} · 挥手 ${result.counters.wave}`
+    : `当前状态：未检测到有效人体姿态 · 深蹲 ${result.counters.squat} · 举双手 ${result.counters.handsUp} · 挥手 ${result.counters.wave}`;
   ctx.font = compact ? 'bold 11px sans-serif' : 'bold 14px sans-serif';
   const padX = compact ? 14 : 24;
   const pillH = compact ? 22 : 26;
@@ -181,7 +231,7 @@ export function drawActionOverlay(
   const px = Math.max(6, (w - pw) / 2);
   ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
   ctx.fillRect(px, pillY, pw, pillH);
-  ctx.fillStyle = '#86EFAC';
+  ctx.fillStyle = poseDetected ? '#86EFAC' : '#FDE68A';
   ctx.textBaseline = 'middle';
   ctx.fillText(pill, px + padX / 2, pillY + pillH / 2, pw - padX);
 
@@ -244,11 +294,12 @@ export function drawMotOverlay(
       const tag = `${classLabel(detection.className)} ${detection.score.toFixed(2)}`;
       ctx.font = 'bold 12px monospace';
       const width = ctx.measureText(tag).width + 8;
+      const tx = Math.max(0, Math.min(w - width, x));
       ctx.fillStyle = 'rgba(15,23,42,0.8)';
-      ctx.fillRect(x, Math.max(0, y - 18), width, 18);
+      ctx.fillRect(tx, Math.max(0, y - 18), width, 18);
       ctx.fillStyle = '#E0F2FE';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tag, x + 4, Math.max(9, y - 9));
+      ctx.fillText(tag, tx + 4, Math.max(9, y - 9));
     }
   }
   if (stage === 1) return;
@@ -352,11 +403,13 @@ export function drawMotOverlay(
       ctx.setLineDash([]);
       const tag = `ID #${t.trackId} 保活 ${t.missedFrames}/${maxAge}`;
       ctx.font = 'bold 12px monospace';
+      const tw = ctx.measureText(tag).width + 8;
+      const tx = Math.max(0, Math.min(w - tw, x));
       ctx.fillStyle = 'rgba(239, 68, 68, 0.9)';
-      ctx.fillRect(x, Math.max(0, y - 18), ctx.measureText(tag).width + 8, 18);
+      ctx.fillRect(tx, Math.max(0, y - 18), tw, 18);
       ctx.fillStyle = '#FFFFFF';
       ctx.textBaseline = 'middle';
-      ctx.fillText(tag, x + 4, Math.max(9, y - 9));
+      ctx.fillText(tag, tx + 4, Math.max(9, y - 9));
       continue;
     }
 
@@ -380,11 +433,12 @@ export function drawMotOverlay(
     }`;
     ctx.font = 'bold 12px monospace';
     const tw = ctx.measureText(tag).width + 8;
+    const tx = Math.max(0, Math.min(w - tw, x));
     ctx.fillStyle = color;
-    ctx.fillRect(x, Math.max(0, y - 18), tw, 18);
+    ctx.fillRect(tx, Math.max(0, y - 18), tw, 18);
     ctx.fillStyle = '#FFFFFF';
     ctx.textBaseline = 'middle';
-    ctx.fillText(tag, x + 4, Math.max(9, y - 9));
+    ctx.fillText(tag, tx + 4, Math.max(9, y - 9));
     ctx.globalAlpha = 1;
   }
 

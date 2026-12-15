@@ -27,12 +27,14 @@ export interface MetricChartProps {
   option: EChartsCoreOption;
   height?: number;
   className?: string;
+  onDataClick?: (dataIndex: number) => void;
 }
 
 export const MetricChart: React.FC<MetricChartProps> = ({
   option,
   height = 260,
   className = '',
+  onDataClick,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
@@ -60,6 +62,16 @@ export const MetricChart: React.FC<MetricChartProps> = ({
       chartRef.current.setOption(option, { notMerge: true });
     }
   }, [option]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !onDataClick) return;
+    const handleClick = ({ dataIndex }: { dataIndex: number }) => onDataClick(dataIndex);
+    chart.on('click', 'series', handleClick);
+    return () => {
+      if (!chart.isDisposed()) chart.off('click', handleClick);
+    };
+  }, [onDataClick]);
 
   return <div ref={containerRef} style={{ width: '100%', height }} className={className} />;
 };

@@ -1,5 +1,5 @@
 import { defineFlowchart } from '../../components/workbench/flowchartLayout';
-import { CANNY_VISUALS, FCN_VISUALS, MEANSHIFT_VISUALS, SLIC_VISUALS } from './flowVisuals';
+import { CANNY_VISUALS, FCN_VISUALS, MEANSHIFT_VISUALS, SLIC_VISUALS, UNET_VISUALS, DEEPLAB_VISUALS } from './flowVisuals';
 
 const CLUSTERING = 'src/core/algorithms/clustering.ts';
 const CANNY = 'src/core/algorithms/canny.ts';
@@ -737,4 +737,146 @@ export const FCN_FLOWCHART = defineFlowchart({
     ['f4', 'o16'], ['f4', 'up2b'], ['up2b', 'f3'], ['p3', 'f3', 'Pool3', 'loop', 'outer-left'],
     ['f3', 'up8'], ['up8', 'o8'],
   ],
+});
+
+const unetSource = 'src/core/algorithms/unet.ts';
+const deeplabSource = 'src/core/algorithms/deeplab.ts';
+
+export const UNET_FLOWCHART = defineFlowchart({
+  id: 'unet', visualCards: 'compact', visuals: UNET_VISUALS,
+  title: 'U-Net · 从整图到像素掩码',
+  subtitle: '沿 U 形路径追踪尺寸，再用小目标检验分割质量。',
+  steps: ['对称编解码', 'Concat 与 Add', 'Dice 与 BCE', '分割架构对比'],
+  rows: [[
+    {
+      id: 'input', kind: 'io', label: '输入图像', stepIndex: 0,
+      inputSpec: '单通道图像和填充方式', outputSpec: '256 或 572 像素的正方形输入',
+      explanation: 'Same 在卷积前补齐四周。原论文的 Valid 不补边，每次 3×3 卷积把边长缩短 2 个像素。',
+      formulaText: 'S_{out} = S_{in} + 2p - 2',
+      code: { python: ["valid = mode == 'valid'", 'side = 572 if valid else 256', 'padding = 0 if valid else 1',
+        'x = image.reshape(1, 1, side, side)'], pythonHighlight: [1, 2],
+        typescript: ["const inputSize = mode === 'valid' ? 572 : 256;", "const shrink = mode === 'valid' ? 4 : 0;"],
+        typescriptHighlight: [0, 1], sourceRef: unetSource },
+    },
+    {
+      id: 'encode', kind: 'key', label: '4 级编码下采样', stepIndex: 0,
+      inputSpec: '输入或上一级池化结果', outputSpec: '四张跳跃特征和瓶颈输入',
+      explanation: '每级先做两次卷积，保存池化前的特征，再把空间尺寸减半。缓存的高分辨率特征保留局部边界。',
+      formulaText: 'C_l = 64 · 2^{l-1}',
+      code: { python: ['skips = []', 'for c in [64, 128, 256, 512]:', '    x = double_conv(x, c, padding)',
+        '    skips.append(x)', '    x = max_pool2d(x, 2)'], pythonHighlight: [2, 3, 4],
+        typescript: ['const outC = baseChannels * 2 ** (level - 1);', 'const outSize = size - shrink;', 'size = outSize / 2;'],
+        typescriptHighlight: [0, 2], sourceRef: unetSource },
+    },
+    {
+      id: 'bridge', kind: 'key', label: '1024 通道瓶颈层', stepIndex: 0,
+      inputSpec: '第四次池化后的特征', outputSpec: '最深一级的语义特征',
+      explanation: '底部两次卷积把 512 通道扩到 1024 通道。每个输出位置可利用更大范围的输入来判断类别。',
+      formulaText: 'C_5 = 2 C_4',
+      code: { python: ['c = x.shape[1] * 2', 'x = conv_relu(x, c, 3, padding)', 'x = conv_relu(x, c, 3, padding)',
+        'bridge = x'], pythonHighlight: [0, 2],
+        typescript: ['size = bottleneck.outSize;', 'channels = bottleneck.outC;'], typescriptHighlight: [1], sourceRef: unetSource },
+    },
+  ], [
+    {
+      id: 'up', kind: 'op', label: '2×2 上采样扩张', stepIndex: 3,
+      inputSpec: '低分辨率深层特征', outputSpec: '边长翻倍的解码特征',
+      explanation: 'FCN 上采样类别得分，U-Net 逐级扩大特征图再融合浅层细节。DeepLab 则先以空洞卷积减少空间信息损失。',
+      formulaText: 'S_{up} = 2 S_{in}',
+      code: { python: ['for skip in reversed(skips):', '    x = up_conv(x, kernel=2, stride=2)',
+        '    detail = center_crop(skip, x.shape[-2:])', '    x = decode(x, detail)'], pythonHighlight: [1, 2],
+        typescript: ['const upSize = size * 2;', 'const cropMargin = (skip.outSize - upSize) / 2;'],
+        typescriptHighlight: [0, 1], sourceRef: unetSource },
+    },
+    {
+      id: 'concat', kind: 'key', label: '通道拼接 Skip Concat', stepIndex: 1,
+      inputSpec: '两张同尺寸、各 C 通道的特征图', outputSpec: '2C 通道的联合特征',
+      explanation: '拼接把两路特征并排保留，接下来的卷积学习如何混合。FCN 则先把两路投影到相同的类别通道，再逐元素相加。',
+      formulaText: 'C_{concat}=2C, C_{add}=C_{cls}',
+      code: { python: ['up = up_conv(deep)', 'detail = center_crop(skip, up.shape[-2:])',
+        'joined = torch.cat([up, detail], dim=1)', 'x = double_conv(joined, c, padding)'], pythonHighlight: [1, 2],
+        typescript: ['const merged = 2 * channels;', 'const add = describe(numClasses, merged * numClasses, 0);',
+          'const concat = describe(merged, 0, 9 * merged * channels);'], typescriptHighlight: [1, 2], sourceRef: unetSource },
+    },
+    {
+      id: 'mask', kind: 'out', label: '1×1 掩码与 Dice 损失', stepIndex: 2,
+      inputSpec: '解码末级特征和真实掩码', outputSpec: '逐像素类别和重叠损失',
+      explanation: '1×1 卷积给出逐像素类别得分。全猜背景时，大量真阴性推高准确率，Dice 只看前景重叠，能直接反映漏检。',
+      formulaText: 'L_{Dice}=1-2TP/(2TP+FP+FN+ε)',
+      code: { python: ['logits = conv1x1(x, classes)', 'pred = logits.argmax(dim=1) == 1',
+        'tp = (pred & truth).sum()', 'loss = 1 - 2*tp / (pred.sum() + truth.sum() + eps)'], pythonHighlight: [2, 3],
+        typescript: ['const dice = 2 * tp / (2 * tp + fp + fn + eps);', 'const diceLoss = 1 - dice;'],
+        typescriptHighlight: [0, 1], sourceRef: unetSource },
+    },
+  ]],
+  edges: [['input', 'encode'], ['encode', 'bridge'], ['bridge', 'up'], ['up', 'concat'], ['concat', 'mask'],
+    ['encode', 'concat', 'Skip', 'loop']],
+});
+
+export const DEEPLAB_FLOWCHART = defineFlowchart({
+  id: 'deeplab', visualCards: 'compact', visuals: DEEPLAB_VISUALS,
+  title: 'DeepLab · 从空洞卷积到精细边界',
+  subtitle: '追踪采样位置，比较多尺度上下文、边界质量和计算成本。',
+  steps: ['空洞卷积与网格效应', '输出步幅与 CRF', 'ASPP 多尺度金字塔', '版本演进与计算量'],
+  rows: [[
+    {
+      id: 'stride', kind: 'io', label: '高分辨率特征', sublabel: 'OS = 8 / 16', stepIndex: 1,
+      inputSpec: '512×512 图像与输出步幅', outputSpec: '保留空间分辨率的特征图',
+      explanation: '将末端下采样替换为步幅 1 的空洞卷积，保留更多空间位置。v1 和 v2 还利用颜色与距离精修 CNN 的粗糙边界。',
+      formulaText: 'S_{feature}=S_{input}/OS',
+      code: { python: ['os = 8', 'side = 512 // os', 'features = backbone(image, output_stride=os)',
+        'assert features.shape[-1] == side'], pythonHighlight: [1, 2] },
+    },
+    {
+      id: 'atrous', kind: 'key', label: '空洞卷积', sublabel: 'rate r', stepIndex: 0,
+      inputSpec: '卷积核与膨胀率 r', outputSpec: '稀疏采样点和感受野宽度',
+      explanation: '相邻核权重对应的输入位置相隔 r 格。增大间隔扩大采样范围，3×3 核每对输入输出通道仍只有 9 个权重。',
+      formulaText: 'k_{eff}=k+(k-1)(r-1)',
+      code: { python: ['y = 0', 'for i in [-1, 0, 1]:', '    for j in [-1, 0, 1]:',
+        '        y += w[i+1,j+1] * x[u+i*r,v+j*r]'], pythonHighlight: [3],
+        typescript: ['return kernelSize + (kernelSize - 1) * (rate - 1);'], typescriptHighlight: [0], sourceRef: deeplabSource },
+    },
+    {
+      id: 'multi', kind: 'key', label: 'Multi-Grid 级联', stepIndex: 0,
+      inputSpec: '各层膨胀率', outputSpec: '包络内覆盖率与未采样位置',
+      explanation: '两层偶数间距只访问同一奇偶格点。用 1、2、4 逐层扩展时，每个整数偏移都可由各层偏移组合得到。',
+      formulaText: 'k_{eff}=1+2 Σ_l r_l',
+      code: { python: ['hits = impulse(19)', 'for r in rates:', '    hits = dilated_conv(hits, ones((3,3)), r)',
+        'coverage = (crop_field(hits) > 0).mean()'], pythonHighlight: [2, 3],
+        typescript: ['const radius = rates.reduce((sum, r) => sum + r, 0);', 'const effectiveKernel = 2 * radius + 1;',
+          'const covered = hitCounts.flat().filter(n => n > 0).length;'], typescriptHighlight: [1, 2], sourceRef: deeplabSource },
+    },
+  ], [
+    {
+      id: 'aspp', kind: 'key', label: 'ASPP 多尺度金字塔', stepIndex: 2,
+      inputSpec: '同一张特征图', outputSpec: '不同视野的并行分支',
+      explanation: 'v2 并行应用四种膨胀率，在类别空间求和。v3 将局部和全局特征拼接，再用 1×1 卷积投影。过大的间距会让外围权重采到填充区。',
+      formulaText: 'k_{eff}=1+2r',
+      code: { python: ['rates = [6, 12, 18]', 'branches = [conv_bn(x, 1)]', 'for r in rates:',
+        '    branches.append(conv_bn(x, 3, dilation=r))'], pythonHighlight: [0, 3],
+        typescript: ['const degenerationRisk = kernel === 3 && effectiveKernel >= featureSize;',
+          'const params = kernel ** 2 * inC * outC + (hasBN ? 2 * outC : 0);'], typescriptHighlight: [0, 1], sourceRef: deeplabSource },
+    },
+    {
+      id: 'gap', kind: 'op', label: '全局池化与解码器', stepIndex: 2,
+      inputSpec: '完整特征图及局部分支', outputSpec: '包含整幅图像上下文的联合特征',
+      explanation: '全局平均池化收集所有位置，投影并上采样回原网格。v3+ 进一步引入解码器，融合底层空间细节。',
+      formulaText: 'GAP(F)=Σ_{i,j} F_{ij}/(HW)',
+      code: { python: ['global_vec = x.mean((2,3), keepdim=True)', 'context = conv_bn(global_vec, 1)',
+        'branches.append(resize_like(context, x))', 'encoded = conv1x1(torch.cat(branches, 1))'], pythonHighlight: [0, 2, 3],
+        typescript: ["branches.unshift(branch('pointwise'));", "branches.push(branch('gap'));"],
+        typescriptHighlight: [1], sourceRef: deeplabSource },
+    },
+    {
+      id: 'output', kind: 'out', label: '端到端像素掩码', sublabel: 'v3 起去除 CRF', stepIndex: 3,
+      inputSpec: '上下文特征与低层特征', outputSpec: '恢复到输入尺寸的类别预测',
+      explanation: 'v3 取消独立的 CRF 后处理。v3+ 在解码器中恢复边缘，把空间滤波和通道混合拆开以节省乘加次数。',
+      formulaText: 'P_{sep}=k^2 C_{in}+C_{in} C_{out}',
+      code: { python: ['fused = concat(upsample(encoded), low_level)', 'spatial = depthwise_conv(fused, 3)',
+        'decoded = pointwise_conv(spatial)', 'mask = resize_like(classifier(decoded), image)'], pythonHighlight: [1, 2],
+        typescript: ['const standardParams = kernel ** 2 * inC * outC;', 'const depthwiseParams = kernel ** 2 * inC;',
+          'const pointwiseParams = inC * outC;'], typescriptHighlight: [1, 2], sourceRef: deeplabSource },
+    },
+  ]],
+  edges: [['stride', 'atrous'], ['atrous', 'multi'], ['multi', 'aspp'], ['aspp', 'gap'], ['gap', 'output']],
 });

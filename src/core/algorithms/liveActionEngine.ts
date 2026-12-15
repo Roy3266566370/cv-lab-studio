@@ -258,6 +258,18 @@ export class PointKalmanFilter {
     this.x[3][0] *= factor;
   }
 
+  /** 对外推速度模长做上限保护，防止目标切变或野值带来异常高速飞出画面 */
+  clampVelocity(maxSpeed: number): void {
+    const vx = this.x[2][0];
+    const vy = this.x[3][0];
+    const speed = Math.hypot(vx, vy);
+    if (speed > maxSpeed && speed > 1e-12) {
+      const scale = maxSpeed / speed;
+      this.x[2][0] = vx * scale;
+      this.x[3][0] = vy * scale;
+    }
+  }
+
   get position(): KalmanPoint {
     return { x: this.x[0][0], y: this.x[1][0] };
   }
@@ -292,6 +304,8 @@ export interface SmoothedPosePoint extends PoseLandmark2D {
   rawY: number;
   /** 本帧是否因可见度不足而仅执行 Predict 外推 */
   extrapolated: boolean;
+  /** 该关节点当前是否有效可绘制（未初始化且不可见、外推超时或越界为 false） */
+  valid?: boolean;
 }
 
 export interface PoseSmootherResult {
@@ -302,46 +316,266 @@ export interface PoseSmootherResult {
   smoothedJitterRms: number;
   /** 抖动降幅百分比 */
   jitterReductionPct: number;
+  /** 本帧是否因目标跳变或丢检超限触发了滤波器重置 */
+  didReset?: boolean;
 }
 
 const JITTER_WINDOW = 30;
+/** 整帧未检测到人体时的最大短时外推保活帧数，超限后清空滤波器防止幽灵骨架飞出画面 */
+const MAX_POSE_MISSING_FRAMES = 4;
+/** 单个关节点连续低可见度外推的最大帧数，超限后停止保留旧点防止滞留跨屏拉线 */
+const MAX_JOINT_EXTRAPOLATE_FRAMES = 6;
+/** 单帧外推最大位移上限（归一化坐标），防止残余速度把外推点甩出画面 */
+const MAX_EXTRAPOLATE_STEP = 0.025;
+const CORE_ANCHOR_INDICES = [
+  POSE_IDX.nose,
+  POSE_IDX.leftShoulder,
+  POSE_IDX.rightShoulder,
+  POSE_IDX.leftHip,
+  POSE_IDX.rightHip,
+] as const;
+
+function isLandmarkInExtendedFrame(p: PoseLandmark2D | undefined, margin = 0.15): p is PoseLandmark2D {
+  return Boolean(
+    p &&
+    Number.isFinite(p.x) &&
+    Number.isFinite(p.y) &&
+    p.x >= -margin &&
+    p.x <= 1 + margin &&
+    p.y >= -margin &&
+    p.y <= 1 + margin,
+  );
+}
+
+/** 计算当前姿态的核心参考中心（优先双肩中点，退化为躯干/头部可见点均值） */
+export function computePoseAnchorCenter(
+  landmarks: PoseLandmark2D[],
+  minVisibility = 0.5,
+): { x: number; y: number } | null {
+  const usable = (p: PoseLandmark2D | undefined): p is PoseLandmark2D =>
+    isLandmarkInExtendedFrame(p, 0.08) &&
+    (p as Partial<SmoothedPosePoint>).valid !== false &&
+    (p.visibility ?? 1) >= minVisibility;
+
+  const ls = landmarks[POSE_IDX.leftShoulder];
+  const rs = landmarks[POSE_IDX.rightShoulder];
+  if (usable(ls) && usable(rs)) {
+    return { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 };
+  }
+  let sx = 0;
+  let sy = 0;
+  let count = 0;
+  for (const idx of CORE_ANCHOR_INDICES) {
+    const pt = landmarks[idx];
+    if (usable(pt)) {
+      sx += pt.x;
+      sy += pt.y;
+      count++;
+    }
+  }
+  if (count > 0) return { x: sx / count, y: sy / count };
+  for (const pt of landmarks) {
+    if (usable(pt)) {
+      sx += pt.x;
+      sy += pt.y;
+      count++;
+    }
+  }
+  return count > 0 ? { x: sx / count, y: sy / count } : null;
+}
+
+/** 估算当前姿态的躯干/包围盒尺度，用于自适应跳变与外推半径门限 */
+function estimatePoseScale(landmarks: PoseLandmark2D[], minVisibility: number): number {
+  const usable = (p: PoseLandmark2D | undefined): p is PoseLandmark2D =>
+    isLandmarkInExtendedFrame(p, 0.15) && (p.visibility ?? 1) >= minVisibility;
+
+  const ls = landmarks[POSE_IDX.leftShoulder];
+  const rs = landmarks[POSE_IDX.rightShoulder];
+  const lh = landmarks[POSE_IDX.leftHip];
+  const rh = landmarks[POSE_IDX.rightHip];
+  if (usable(ls) && usable(rs) && usable(lh) && usable(rh)) {
+    const sx = (ls.x + rs.x) / 2;
+    const sy = (ls.y + rs.y) / 2;
+    const hx = (lh.x + rh.x) / 2;
+    const hy = (lh.y + rh.y) / 2;
+    return Math.max(0.06, Math.hypot(sx - hx, sy - hy));
+  }
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let count = 0;
+  for (const pt of landmarks) {
+    if (!usable(pt)) continue;
+    minX = Math.min(minX, pt.x);
+    maxX = Math.max(maxX, pt.x);
+    minY = Math.min(minY, pt.y);
+    maxY = Math.max(maxY, pt.y);
+    count++;
+  }
+  if (count >= 2) {
+    return Math.max(0.06, Math.max(maxX - minX, maxY - minY) * 0.5);
+  }
+  return 0.12;
+}
 
 /**
  * 为 33 个关节点分别维护一个轻量 4 状态常速度卡尔曼滤波器，实现在线去抖。
- * 低可见度点仅执行 Predict 外推并标记 `extrapolated`，供画布绘制琥珀色外推环。
+ * 低可见度点仅执行有限帧 Predict 外推并标记 `extrapolated`，供画布绘制琥珀色外推环；
+ * 检测到整身目标切换或连续丢检超限时自动重置，避免多人/远景场景出现跨屏飞线。
  */
 export class OnlinePoseKalmanSmoother {
   private filters: PointKalmanFilter[] = Array.from(
     { length: POSE_LANDMARK_COUNT },
     () => new PointKalmanFilter(),
   );
+  /** 每个关节点连续纯外推帧数 */
+  private extrapolatedFrames: number[] = new Array(POSE_LANDMARK_COUNT).fill(0);
+  /** 整帧无可用姿态的连续帧数 */
+  private missingPoseFrames = 0;
   /** 抖动统计滑窗：每帧 33 个点（不可用为 null） */
   private rawHist: Array<Array<KalmanPoint | null>> = [];
   private smoothHist: Array<Array<KalmanPoint | null>> = [];
 
   /**
    * 输入一帧原始 33 点关键点，返回平滑后的点与抖动统计。
-   * @param rawLandmarks 原始关键点（长度不足 33 时按缺失处理）
+   * @param rawLandmarks 原始关键点（为空或无可用点时按缺失处理）
    */
   update(rawLandmarks: PoseLandmark2D[], opts: PoseSmootherOptions): PoseSmootherResult {
     const q = Math.max(1e-9, opts.processNoiseQ);
     const r = Math.max(1e-9, opts.measurementNoiseR);
+
+    const isUsableObs = (lm: PoseLandmark2D | undefined): lm is PoseLandmark2D =>
+      isLandmarkInExtendedFrame(lm, 0.15) && (lm.visibility ?? 1) >= opts.minVisibility;
+
+    const hasUsableObservation = rawLandmarks.some((lm) => isUsableObs(lm));
+    const hasInitializedFilter = this.filters.some((f) => f.initialized);
+
+    // 整帧未检测到任何可用关节点：短时阻尼保活，超限或未初始化时直接返回空数组，避免左上角 (0,0) 堆积与无限飞出画面
+    if (!hasUsableObservation) {
+      if (!opts.enabled || !hasInitializedFilter) {
+        this.missingPoseFrames = 0;
+        return {
+          points: [],
+          rawJitterRms: this.aggregateJitter(this.rawHist),
+          smoothedJitterRms: this.aggregateJitter(this.smoothHist),
+          jitterReductionPct: 0,
+        };
+      }
+      this.missingPoseFrames++;
+      if (this.missingPoseFrames > MAX_POSE_MISSING_FRAMES) {
+        this.reset();
+        return { points: [], rawJitterRms: 0, smoothedJitterRms: 0, jitterReductionPct: 0, didReset: true };
+      }
+
+      const points: SmoothedPosePoint[] = [];
+      let validCount = 0;
+      for (let i = 0; i < POSE_LANDMARK_COUNT; i++) {
+        const filter = this.filters[i];
+        if (filter.initialized && this.extrapolatedFrames[i] < MAX_JOINT_EXTRAPOLATE_FRAMES) {
+          filter.dampVelocity(0.5);
+          filter.clampVelocity(MAX_EXTRAPOLATE_STEP);
+          filter.predict(1, q);
+          this.extrapolatedFrames[i]++;
+          const p = filter.position;
+          const inFrame = isLandmarkInExtendedFrame(p, 0.08);
+          if (inFrame) {
+            validCount++;
+            points.push({ x: p.x, y: p.y, rawX: p.x, rawY: p.y, extrapolated: true, valid: true });
+          } else {
+            filter.reset();
+            this.extrapolatedFrames[i] = 0;
+            points.push({ x: 0, y: 0, rawX: 0, rawY: 0, extrapolated: true, valid: false });
+          }
+        } else {
+          if (filter.initialized) filter.reset();
+          this.extrapolatedFrames[i] = 0;
+          points.push({ x: 0, y: 0, rawX: 0, rawY: 0, extrapolated: true, valid: false });
+        }
+      }
+      if (validCount === 0) {
+        this.reset();
+        return { points: [], rawJitterRms: 0, smoothedJitterRms: 0, jitterReductionPct: 0, didReset: true };
+      }
+      return this.finalizeJitter(points, new Array(POSE_LANDMARK_COUNT).fill(null), new Array(POSE_LANDMARK_COUNT).fill(null));
+    }
+
+    this.missingPoseFrames = 0;
+    let didReset = false;
+
+    // 关闭去抖时若残留旧滤波器状态，先清空滤波状态避免重新开启时从陈旧位置回弹
+    if (!opts.enabled && hasInitializedFilter) {
+      for (const f of this.filters) f.reset();
+      this.extrapolatedFrames.fill(0);
+    }
+
+    const poseScale = estimatePoseScale(rawLandmarks, opts.minVisibility);
+    const frameCenter = computePoseAnchorCenter(rawLandmarks, opts.minVisibility);
+
+    // 多人场景或切镜导致的整身目标跳变检测：避免把上一人的速度与低可见度关节残留到新目标上
+    if (opts.enabled && hasInitializedFilter) {
+      const coreShifts: number[] = [];
+      for (const idx of CORE_ANCHOR_INDICES) {
+        const lm = rawLandmarks[idx];
+        const filter = this.filters[idx];
+        if (isUsableObs(lm) && filter.initialized) {
+          const cur = filter.position;
+          coreShifts.push(Math.hypot(lm.x - cur.x, lm.y - cur.y));
+        }
+      }
+      const shifts = coreShifts.length >= 2 ? coreShifts : [];
+      if (shifts.length < 2) {
+        for (let i = 0; i < POSE_LANDMARK_COUNT; i++) {
+          const lm = rawLandmarks[i];
+          const filter = this.filters[i];
+          if (isUsableObs(lm) && filter.initialized) {
+            const cur = filter.position;
+            shifts.push(Math.hypot(lm.x - cur.x, lm.y - cur.y));
+          }
+        }
+      }
+      if (shifts.length > 0) {
+        shifts.sort((a, b) => a - b);
+        const medianShift = shifts[Math.floor(shifts.length / 2)];
+        const switchThreshold = Math.max(0.14, poseScale * 1.2);
+        if (medianShift > switchThreshold) {
+          this.reset();
+          didReset = true;
+        }
+      }
+    }
+
     const points: SmoothedPosePoint[] = [];
     const rawRow: Array<KalmanPoint | null> = [];
     const smoothRow: Array<KalmanPoint | null> = [];
+    const singleJointJumpThreshold = Math.max(0.18, poseScale * 1.6);
+    const maxJointRadius = Math.max(0.32, poseScale * 2.8);
 
     for (let i = 0; i < POSE_LANDMARK_COUNT; i++) {
       const lm = rawLandmarks[i];
       const filter = this.filters[i];
 
-      // 缺失关键点：仅外推（若已初始化），否则原样补 0
+      // 缺失关键点：仅有限帧阻尼外推（若已初始化），否则标记无效，不补 (0,0) 污染绘制
       if (!lm) {
-        if (opts.enabled && filter.initialized) {
+        if (opts.enabled && filter.initialized && this.extrapolatedFrames[i] < MAX_JOINT_EXTRAPOLATE_FRAMES) {
+          filter.dampVelocity(0.6);
+          filter.clampVelocity(MAX_EXTRAPOLATE_STEP);
           filter.predict(1, q);
+          this.extrapolatedFrames[i]++;
           const p = filter.position;
-          points.push({ x: p.x, y: p.y, rawX: p.x, rawY: p.y, extrapolated: true });
+          const ok = isLandmarkInExtendedFrame(p, 0.08) &&
+            (!frameCenter || Math.hypot(p.x - frameCenter.x, p.y - frameCenter.y) <= maxJointRadius);
+          if (ok) {
+            points.push({ x: p.x, y: p.y, rawX: p.x, rawY: p.y, extrapolated: true, valid: true });
+          } else {
+            filter.reset();
+            this.extrapolatedFrames[i] = 0;
+            points.push({ x: 0, y: 0, rawX: 0, rawY: 0, extrapolated: true, valid: false });
+          }
         } else {
-          points.push({ x: 0, y: 0, rawX: 0, rawY: 0, extrapolated: false });
+          if (filter.initialized) filter.reset();
+          this.extrapolatedFrames[i] = 0;
+          points.push({ x: 0, y: 0, rawX: 0, rawY: 0, extrapolated: false, valid: false });
         }
         rawRow.push(null);
         smoothRow.push(null);
@@ -349,11 +583,11 @@ export class OnlinePoseKalmanSmoother {
       }
 
       const vis = lm.visibility ?? 1;
-      const usable = vis >= opts.minVisibility;
+      const usable = vis >= opts.minVisibility && isLandmarkInExtendedFrame(lm, 0.15);
       rawRow.push(usable ? { x: lm.x, y: lm.y } : null);
 
       if (!opts.enabled) {
-        // 关闭去抖：原样透传
+        // 关闭去抖：原样透传，并用 valid 标识是否通过可见度与视野校验
         points.push({
           x: lm.x,
           y: lm.y,
@@ -362,6 +596,7 @@ export class OnlinePoseKalmanSmoother {
           rawX: lm.x,
           rawY: lm.y,
           extrapolated: false,
+          valid: usable,
         });
         smoothRow.push(usable ? { x: lm.x, y: lm.y } : null);
         continue;
@@ -369,7 +604,7 @@ export class OnlinePoseKalmanSmoother {
 
       if (!filter.initialized) {
         if (!usable) {
-          // 首帧即不可见：无法初始化，原样输出
+          // 首帧即不可见：无法初始化，标记为无效外推点避免画布乱连野点
           points.push({
             x: lm.x,
             y: lm.y,
@@ -378,18 +613,64 @@ export class OnlinePoseKalmanSmoother {
             rawX: lm.x,
             rawY: lm.y,
             extrapolated: true,
+            valid: false,
           });
           smoothRow.push(null);
           continue;
         }
         filter.init(lm.x, lm.y);
-      } else {
-        filter.predict(1, q);
-        if (usable) {
-          filter.update(lm.x, lm.y, r);
+        this.extrapolatedFrames[i] = 0;
+      } else if (usable) {
+        this.extrapolatedFrames[i] = 0;
+        const cur = filter.position;
+        if (Math.hypot(lm.x - cur.x, lm.y - cur.y) > singleJointJumpThreshold) {
+          // 单点大幅跳变时直接重新初始化，避免产生异常速度冲量
+          filter.init(lm.x, lm.y);
         } else {
-          // 遮挡/出镜期间逐步衰减外推速度，防止远端关节点（如画幅外踝关节）飘移折叠
-          filter.dampVelocity(0.8);
+          filter.predict(1, q);
+          filter.update(lm.x, lm.y, r);
+        }
+      } else {
+        this.extrapolatedFrames[i]++;
+        if (this.extrapolatedFrames[i] > MAX_JOINT_EXTRAPOLATE_FRAMES) {
+          // 连续不可见超限：重置该点滤波器并标记无效，防止旧点滞留空地拉出长线
+          filter.reset();
+          this.extrapolatedFrames[i] = 0;
+          points.push({
+            x: lm.x,
+            y: lm.y,
+            z: lm.z,
+            visibility: lm.visibility,
+            rawX: lm.x,
+            rawY: lm.y,
+            extrapolated: true,
+            valid: false,
+          });
+          smoothRow.push(null);
+          continue;
+        }
+        // 遮挡/出镜期间限制外推速度并逐步衰减，防止远端关节点飘移折叠
+        filter.clampVelocity(MAX_EXTRAPOLATE_STEP);
+        filter.predict(1, q);
+        filter.dampVelocity(0.75);
+        const pos = filter.position;
+        const withinBody = isLandmarkInExtendedFrame(pos, 0.08) &&
+          (!frameCenter || Math.hypot(pos.x - frameCenter.x, pos.y - frameCenter.y) <= maxJointRadius);
+        if (!withinBody) {
+          filter.reset();
+          this.extrapolatedFrames[i] = 0;
+          points.push({
+            x: lm.x,
+            y: lm.y,
+            z: lm.z,
+            visibility: lm.visibility,
+            rawX: lm.x,
+            rawY: lm.y,
+            extrapolated: true,
+            valid: false,
+          });
+          smoothRow.push(null);
+          continue;
         }
       }
 
@@ -402,11 +683,21 @@ export class OnlinePoseKalmanSmoother {
         rawX: lm.x,
         rawY: lm.y,
         extrapolated: !usable,
+        valid: true,
       });
       // 抖动统计口径与原始对齐：仅在原始可用的帧计入平滑值
       smoothRow.push(usable ? { x: pos.x, y: pos.y } : null);
     }
 
+    return this.finalizeJitter(points, rawRow, smoothRow, didReset);
+  }
+
+  private finalizeJitter(
+    points: SmoothedPosePoint[],
+    rawRow: Array<KalmanPoint | null>,
+    smoothRow: Array<KalmanPoint | null>,
+    didReset = false,
+  ): PoseSmootherResult {
     this.rawHist.push(rawRow);
     this.smoothHist.push(smoothRow);
     if (this.rawHist.length > JITTER_WINDOW) this.rawHist.shift();
@@ -417,7 +708,7 @@ export class OnlinePoseKalmanSmoother {
     const jitterReductionPct =
       rawJitterRms > 1e-9 ? (1 - smoothedJitterRms / rawJitterRms) * 100 : 0;
 
-    return { points, rawJitterRms, smoothedJitterRms, jitterReductionPct };
+    return { points, rawJitterRms, smoothedJitterRms, jitterReductionPct, didReset };
   }
 
   /**
@@ -446,6 +737,8 @@ export class OnlinePoseKalmanSmoother {
   /** 清空全部滤波器状态与抖动滑窗 */
   reset(): void {
     for (const f of this.filters) f.reset();
+    this.extrapolatedFrames.fill(0);
+    this.missingPoseFrames = 0;
     this.rawHist = [];
     this.smoothHist = [];
   }
@@ -537,9 +830,13 @@ function angleDegAt(
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
-/** 提取骨骼几何特征；关键点缺失时返回 valid=false 的安全默认值 */
+/** 提取骨骼几何特征；关键点缺失或标记无效时返回 valid=false 的安全默认值 */
 export function extractPoseGeometry(landmarks: PoseLandmark2D[]): PoseGeometry {
-  const p = (idx: number): PoseLandmark2D | undefined => landmarks[idx];
+  const p = (idx: number): PoseLandmark2D | undefined => {
+    const pt = landmarks[idx];
+    if (!pt || (pt as Partial<SmoothedPosePoint>).valid === false) return undefined;
+    return pt;
+  };
   const nose = p(POSE_IDX.nose);
   const lShoulder = p(POSE_IDX.leftShoulder);
   const rShoulder = p(POSE_IDX.rightShoulder);
@@ -675,6 +972,8 @@ export interface ActionAngles {
 }
 
 export interface ActionFrameResult {
+  /** 本帧是否存在有效人体姿态 */
+  hasPose?: boolean;
   /** 本帧瞬时判定 */
   rawAction: ActionClass;
   /** 近 12 帧加权投票后的稳定判定 */
@@ -716,10 +1015,12 @@ interface WaveSample {
   anchorIsNose: boolean;
 }
 
-interface WaveInput {
+interface ActionObservation {
   raw: PoseLandmark2D[];
   timeMs: number;
   minVisibility?: number;
+  /** 本帧是否发生了跟踪目标切换（用于清空时序滑窗、防止跨人误触发挥手/开合跳） */
+  poseSwitched?: boolean;
 }
 
 const WAVE_WINDOW_MS = 1100;
@@ -727,6 +1028,99 @@ const WAVE_WINDOW_MS = 1100;
 function inView(p: PoseLandmark2D | undefined, threshold: number): p is PoseLandmark2D {
   return !!p && (p.visibility ?? 1) >= threshold &&
     p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1;
+}
+
+export interface PrimaryPoseOptions {
+  /** 判定有效姿态时的最小可见度阈值，默认 0.5 */
+  minVisibility?: number;
+  /** 上一帧已跟踪主体的锚点中心，用于多人场景维持目标连续性 */
+  previousCenter?: { x: number; y: number };
+}
+
+function isReliablePoseCandidate(pose: PoseLandmark2D[], minVisibility: number): boolean {
+  if (pose.length === 0) return false;
+  let visibleCount = 0;
+  let coreVisibleCount = 0;
+  for (let i = 0; i < pose.length; i++) {
+    if (inView(pose[i], minVisibility)) visibleCount++;
+  }
+  for (const idx of CORE_ANCHOR_INDICES) {
+    if (inView(pose[idx], minVisibility)) coreVisibleCount++;
+  }
+  return coreVisibleCount >= 2 || visibleCount >= 3;
+}
+
+/**
+ * 多人视频只分析一人：
+ * 1. 先剔除低置信度/出界的无效候选；
+ * 2. 若提供上一帧锚点中心且存在邻近目标，优先保持连续跟踪同一主体；
+ * 3. 否则按双肩中点靠近画面水平中心选择主体，避免依赖检测返回顺序。
+ */
+export function selectPrimaryPose(
+  poses: PoseLandmark2D[][],
+  options?: PrimaryPoseOptions,
+): PoseLandmark2D[] {
+  const minVis = options?.minVisibility ?? 0.5;
+  const candidates = poses.filter((pose) => isReliablePoseCandidate(pose, minVis));
+  if (candidates.length === 0) return [];
+
+  const prev = options?.previousCenter;
+  if (prev) {
+    let tracked: PoseLandmark2D[] | null = null;
+    let bestDist = 0.18;
+    for (const pose of candidates) {
+      const center = computePoseAnchorCenter(pose, minVis);
+      if (!center) continue;
+      const dist = Math.hypot(center.x - prev.x, center.y - prev.y);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        tracked = pose;
+      }
+    }
+    if (tracked) return tracked;
+  }
+
+  let primary = candidates[0];
+  let best = Infinity;
+  for (const pose of candidates) {
+    const left = pose[POSE_IDX.leftShoulder];
+    const right = pose[POSE_IDX.rightShoulder];
+    if (!inView(left, minVis) || !inView(right, minVis)) continue;
+    const distance = Math.abs((left.x + right.x) / 2 - 0.5);
+    if (distance < best) {
+      primary = pose;
+      best = distance;
+    }
+  }
+  return primary;
+}
+
+/** 只用原始观测判断侧身遮挡，避免把卡尔曼外推的手腕当成可见关节。 */
+function profileEvidence({ raw, minVisibility = 0.5 }: ActionObservation) {
+  const left = inView(raw[POSE_IDX.leftWrist], minVisibility);
+  const right = inView(raw[POSE_IDX.rightWrist], minVisibility);
+  if (left === right) return;
+  const wrist = left ? POSE_IDX.leftWrist : POSE_IDX.rightWrist;
+  const elbow = left ? POSE_IDX.leftElbow : POSE_IDX.rightElbow;
+  const farElbow = left ? POSE_IDX.rightElbow : POSE_IDX.leftElbow;
+  const farWrist = left ? POSE_IDX.rightWrist : POSE_IDX.leftWrist;
+  const required = [POSE_IDX.nose, POSE_IDX.leftShoulder, POSE_IDX.rightShoulder,
+    POSE_IDX.leftHip, POSE_IDX.rightHip, elbow];
+  if (!required.every((i) => inView(raw[i], minVisibility))) return;
+  // 远侧肘腕只能提供辅助证据，完全丢失、出框或手臂下垂时不推断动作。
+  if (!inView(raw[farElbow], 0.02) || !inView(raw[farWrist], 0.02)) return;
+  const g = extractPoseGeometry(raw);
+  const ts = g.torsoScale;
+  if (g.shoulderWidth > 0.4 * ts || g.hipCenterY - g.shoulderCenterY < 0.85 * ts) return;
+  const faceDistance = Math.hypot(raw[wrist].x - g.noseX, raw[wrist].y - g.noseY) / ts;
+  const height = (i: number) => (g.shoulderCenterY - raw[i].y) / ts;
+  if (faceDistance >= 0.35 || height(wrist) <= 0.05 || Math.abs(height(elbow)) >= 0.25 ||
+      Math.abs(height(farElbow)) >= 0.38 || Math.abs(height(farWrist)) >= 0.45 ||
+      g.wristSpanX >= 0.5 * ts) return;
+  const strong = inView(raw[farElbow], 0.1) && inView(raw[farWrist], 0.1);
+  // 遮挡加深后只允许可靠的近侧观测短暂延续既有判定，不能启动新动作。
+  if (!strong && (faceDistance > 0.2 || !inView(raw[wrist], 0.7) || !inView(raw[elbow], 0.7))) return;
+  return { wrist, strong };
 }
 
 function canShowStanding(g: PoseGeometry): boolean {
@@ -768,6 +1162,8 @@ function clamp01(v: number): number {
 export class OnlineActionRecognizer {
   private history: HistoryFrame[] = [];
   private waveSamples: WaveSample[] = [];
+  private profileSamples: { timeMs: number; wrist?: number }[] = [];
+  private confirmedProfile?: { timeMs: number; wrist: number };
   private counters: ActionCounters = { squat: 0, handsUp: 0, wave: 0 };
 
   // 滞后计数器状态机
@@ -781,17 +1177,50 @@ export class OnlineActionRecognizer {
    * 输入一帧（建议使用卡尔曼平滑后的）33 点关键点，输出动作判定与计数。
    * @param jitterReductionPct 卡尔曼抖动降幅（由去抖器提供，仅透传）
    */
-  update(landmarks: PoseLandmark2D[], jitterReductionPct = 0, waveInput?: WaveInput): ActionFrameResult {
+  update(landmarks: PoseLandmark2D[], jitterReductionPct = 0, observation?: ActionObservation): ActionFrameResult {
+    const hasPose = landmarks.length > 0 && landmarks.some((p) => (p as Partial<SmoothedPosePoint>).valid !== false);
+    if (!hasPose) {
+      this.resetHistory();
+      const emptyScores = {} as Record<ActionClass, number>;
+      for (const k of ACTION_CLASSES) emptyScores[k] = 0;
+      return {
+        hasPose: false,
+        rawAction: 'standing',
+        smoothedAction: 'standing',
+        labelCn: '未检测到人体',
+        confidence: 0,
+        scores: emptyScores,
+        smoothedScores: { ...emptyScores },
+        angles: {
+          leftElbowDeg: 180,
+          rightElbowDeg: 180,
+          leftShoulderDeg: 180,
+          rightShoulderDeg: 180,
+          leftKneeDeg: 180,
+          rightKneeDeg: 180,
+        },
+        counters: { ...this.counters },
+        reason: '当前画面未检测到有效人体姿态（远景小目标或遮挡时可靠近镜头或切换单人姿态样例）。',
+        jitterReductionPct,
+      };
+    }
+
     const g = extractPoseGeometry(landmarks);
-    const input = waveInput ?? {
+    const input = observation ?? {
       raw: landmarks,
-      timeMs: (this.waveSamples.at(-1)?.timeMs ?? 0) + 1000 / 30,
+      timeMs: (this.profileSamples.at(-1)?.timeMs ?? 0) + 1000 / 30,
     };
-    const waveScore = this.scoreWaving(input);
+    // 循环播放、回看或多人场景目标切换时，上一段的投票与轨迹不能带入新画面。
+    if (input.poseSwitched || input.timeMs < (this.profileSamples.at(-1)?.timeMs ?? 0)) {
+      this.resetHistory();
+    }
+    const profile = this.confirmProfile(input);
+    if (profile) this.waveSamples = [];
+    const waveScore = profile ? 0 : this.scoreWaving(input);
     const bothWristsVisible = [POSE_IDX.leftWrist, POSE_IDX.rightWrist].every(
       (idx) => inView(input.raw[idx], input.minVisibility ?? 0.5),
     );
-    const rawScores = this.scoreFrame(g, waveScore, bothWristsVisible);
+    const rawScores = this.scoreFrame(g, waveScore, bothWristsVisible, profile);
 
     // 归一化为 7 类置信度分布
     const sum = ACTION_CLASSES.reduce((acc, k) => acc + rawScores[k], 0);
@@ -806,7 +1235,9 @@ export class OnlineActionRecognizer {
       }
     }
     const rawAction = best;
-    const rawReason = this.buildReason(rawAction, g);
+    const rawReason = profile && rawAction === 'archery'
+      ? '侧身时一侧手腕可见度低，多帧检测到另一侧手腕靠近面部、双肘接近肩高 → 拉弓射箭'
+      : this.buildReason(rawAction, g);
 
     // 写入历史滑窗
     this.history.push({
@@ -859,6 +1290,7 @@ export class OnlineActionRecognizer {
     this.updateCounters(rawAction);
 
     return {
+      hasPose: true,
       rawAction,
       smoothedAction,
       labelCn: smoothedAction === 'standing' && !canShowStanding(g)
@@ -882,9 +1314,15 @@ export class OnlineActionRecognizer {
 
   /** 清空滑窗与全部计数器 */
   reset(): void {
+    this.resetHistory();
+    this.counters = { squat: 0, handsUp: 0, wave: 0 };
+  }
+
+  private resetHistory(): void {
     this.history = [];
     this.waveSamples = [];
-    this.counters = { squat: 0, handsUp: 0, wave: 0 };
+    this.profileSamples = [];
+    this.confirmedProfile = undefined;
     this.squatStreak = 0;
     this.squatArmed = false;
     this.handsUpStreak = 0;
@@ -905,13 +1343,13 @@ export class OnlineActionRecognizer {
   // -------------------------------------------------------------------
   // 7 类白盒打分规则
   // -------------------------------------------------------------------
-  private scoreFrame(g: PoseGeometry, waveScore: number, bothWristsVisible: boolean): Record<ActionClass, number> {
+  private scoreFrame(g: PoseGeometry, waveScore: number, bothWristsVisible: boolean, profile: boolean): Record<ActionClass, number> {
     const baseline = 0.02;
     const raw: Record<ActionClass, number> = {
       hands_up: baseline,
       waving: baseline,
       t_pose: baseline,
-      archery: baseline,
+      archery: profile ? 0.82 : baseline,
       squat: baseline,
       jumping_jack: baseline,
       standing: 0,
@@ -950,8 +1388,29 @@ export class OnlineActionRecognizer {
     return 0.72 + 0.28 * sat;
   }
 
+  /** 最近 5 帧、350 ms 内至少 3 帧同侧命中才启动，弱观测不能续期。 */
+  private confirmProfile(input: ActionObservation): boolean {
+    const { timeMs } = input;
+    const evidence = profileEvidence(input);
+    const previous = this.profileSamples.at(-1);
+    if (previous && timeMs === previous.timeMs) this.profileSamples.pop();
+    this.profileSamples.push({ timeMs, wrist: evidence?.strong ? evidence.wrist : undefined });
+    this.profileSamples = this.profileSamples.slice(-5).filter((s) => timeMs - s.timeMs <= 350);
+    if (!evidence) {
+      this.confirmedProfile = undefined;
+      return false;
+    }
+    const { wrist, strong } = evidence;
+    const continuing = this.confirmedProfile?.wrist === wrist && timeMs - this.confirmedProfile.timeMs <= 650;
+    if (strong && (continuing || this.profileSamples.filter((s) => s.wrist === wrist).length >= 3)) {
+      this.confirmedProfile = { timeMs, wrist };
+      return true;
+    }
+    return continuing;
+  }
+
   /** 用原始手部轨迹保留快速换向，横向距离按肩宽归一化，适应半身和宽屏画面。 */
-  private scoreWaving({ raw, timeMs, minVisibility = 0.5 }: WaveInput): number {
+  private scoreWaving({ raw, timeMs, minVisibility = 0.5 }: ActionObservation): number {
     const visible = (p?: PoseLandmark2D): p is PoseLandmark2D => inView(p, minVisibility);
     const left = raw[POSE_IDX.leftShoulder];
     const right = raw[POSE_IDX.rightShoulder];

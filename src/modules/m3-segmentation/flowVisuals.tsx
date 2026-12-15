@@ -257,3 +257,45 @@ export const FCN_VISUALS = {
   up8: isoVisual(<IsoConvFrustum color={green} label="1/8 → 1" reverse />),
   o8: isoVisual(<Scene mode="8s" />),
 };
+
+function SamplingSheet({ dense }: { dense: boolean }) {
+  return <g>
+    <IsoSheet x={54} y={16} w={108} h={49} fill={violet} stroke={violet} grid={false} />
+    <g transform="matrix(1 -.09 0 1 54 16)">
+      {Array.from({ length: 49 }, (_, i) => {
+        const x = i % 7;
+        const y = Math.floor(i / 7);
+        const hit = dense || (x % 2 === 1 && y % 2 === 1);
+        return <rect key={i} x={x * 15 + 3} y={y * 7 + 1} width="12" height="5" rx="1"
+          fill={hit ? dense ? teal : violet : '#E11D48'} opacity={hit ? 0.9 : 0.16} />;
+      })}
+    </g>
+    <DiagramLabel>{dense ? 'Multi-Grid · 1, 2, 4' : '3 × 3 · r = 2'}</DiagramLabel>
+  </g>;
+}
+
+export const UNET_VISUALS = {
+  input: isoVisual(<Scene mode="rider" />),
+  encode: isoVisual(<IsoStack pyramid layers={4} color={teal} label="64 → 512" />),
+  bridge: isoVisual(<IsoCube color={violet} height={28} depth={48} label="1024" />),
+  up: isoVisual(<IsoConvFrustum reverse color={violet} label="2 × 2" />),
+  concat: isoVisual(<g>
+    {[0, 1, 2, 3].map(i => <IsoSheet key={i} x={44 + 21 * i} y={20 - 2 * i} w={64} h={42}
+      fill={i < 2 ? teal : violet} stroke={i < 2 ? teal : violet} />)}
+    <DiagramLabel>C + C → 2C</DiagramLabel>
+  </g>),
+  mask: isoVisual(<Scene mode="8s" />),
+};
+
+export const DEEPLAB_VISUALS = {
+  stride: isoVisual(<IsoCube color={teal} height={44} label="OS = 8 / 16" />),
+  atrous: isoVisual(<SamplingSheet dense={false} />),
+  multi: isoVisual(<SamplingSheet dense />),
+  aspp: isoVisual(<g>
+    {[6, 12, 18].map((rate, i) => <IsoSheet key={rate} x={21 + i * 56} y={28 - 5 * i}
+      w={44} h={29 + i * 5} fill={[teal, blue, violet][i]} stroke={violet} label={'r=' + rate} />)}
+    <DiagramLabel>ASPP</DiagramLabel>
+  </g>),
+  gap: isoVisual(<IsoConvFrustum color={amber} label="GAP → 1 × 1" />),
+  output: isoVisual(<Scene mode="8s" />),
+};

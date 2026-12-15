@@ -9,6 +9,7 @@ import {
   OnlineActionRecognizer,
   OnlinePoseKalmanSmoother,
   extractPoseGeometry,
+  selectPrimaryPose,
   POSE_IDX,
   type PoseLandmark2D,
 } from '../liveActionEngine';
@@ -103,6 +104,21 @@ function archeryPose(): PoseLandmark2D[] {
   return pts;
 }
 
+/** archery.mp4 约 6.55 s 的原始观测，远侧肘腕低于默认滤波门槛。 */
+function occludedProfile(): PoseLandmark2D[] {
+  const pts = basePose();
+  pts[POSE_IDX.nose] = { x: 0.5594, y: 0.2526, visibility: 0.9795 };
+  pts[POSE_IDX.leftShoulder] = { x: 0.5227, y: 0.325, visibility: 0.9965 };
+  pts[POSE_IDX.rightShoulder] = { x: 0.4976, y: 0.3186, visibility: 0.9958 };
+  pts[POSE_IDX.leftElbow] = { x: 0.5794, y: 0.3448, visibility: 0.2776 };
+  pts[POSE_IDX.rightElbow] = { x: 0.5748, y: 0.3388, visibility: 0.8706 };
+  pts[POSE_IDX.leftWrist] = { x: 0.565, y: 0.3349, visibility: 0.1768 };
+  pts[POSE_IDX.rightWrist] = { x: 0.5655, y: 0.285, visibility: 0.6536 };
+  pts[POSE_IDX.leftHip] = { x: 0.5171, y: 0.634, visibility: 0.9996 };
+  pts[POSE_IDX.rightHip] = { x: 0.4889, y: 0.6438, visibility: 0.9994 };
+  return pts;
+}
+
 /** 确定性伪随机（-1~1），保证测试可复现 */
 function detNoise(seed: number): number {
   const s = Math.sin(seed * 12.9898) * 43758.5453;
@@ -172,6 +188,72 @@ describe('OnlinePoseKalmanSmoother 在线骨骼卡尔曼去抖', () => {
     const res = smoother.update(frame, SMOOTHER_OPTS);
     expect(res.points[POSE_IDX.nose].x).toBeCloseTo(0.3, 6);
     expect(res.points[POSE_IDX.nose].y).toBeCloseTo(0.2, 6);
+  });
+
+  it('未检测到人体时不输出 (0,0) 占位点，且连续丢检超限后清空幽灵骨架', () => {
+    const smoother = new OnlinePoseKalmanSmoother();
+    expect(smoother.update([], SMOOTHER_OPTS).points).toEqual([]);
+
+    // 建立向右运动速度
+    for (let k = 0; k < 12; k++) {
+      const moving = basePose().map((p) => ({ ...p, x: p.x + k * 0.015 }));
+      smoother.update(moving, SMOOTHER_OPTS);
+    }
+
+    // 连续丢检期间短时保活不越界，超限后清空不再飞出屏幕
+    let last = smoother.update([], SMOOTHER_OPTS);
+    expect(last.points).toHaveLength(33);
+    for (let k = 0; k < 6; k++) {
+      last = smoother.update([], SMOOTHER_OPTS);
+      for (const pt of last.points) {
+        if (pt.valid !== false) {
+          expect(pt.x).toBeGreaterThanOrEqual(-0.08);
+          expect(pt.x).toBeLessThanOrEqual(1.08);
+        }
+      }
+    }
+    expect(last.points).toEqual([]);
+  });
+
+  it('多人切换发生位置跳变时自动重置滤波器，避免旧目标低可见度关节跨屏残留', () => {
+    const smoother = new OnlinePoseKalmanSmoother();
+    const leftPerson = basePose().map((p) => ({ ...p, x: p.x - 0.28 }));
+    for (let k = 0; k < 10; k++) smoother.update(leftPerson, SMOOTHER_OPTS);
+
+    const rightPerson = basePose().map((p) => ({ ...p, x: p.x + 0.28 }));
+    rightPerson[POSE_IDX.leftWrist] = { x: 0.67, y: 0.54, visibility: 0.1 };
+    const res = smoother.update(rightPerson, SMOOTHER_OPTS);
+
+    // 核心点立即贴合新目标，不被拖在两个行人之间
+    expect(res.points[POSE_IDX.nose].x).toBeCloseTo(rightPerson[POSE_IDX.nose].x, 4);
+    expect(res.points[POSE_IDX.leftShoulder].valid).toBe(true);
+    // 新目标上不可见的手腕不应沿用旧行人在左侧的坐标
+    expect(res.points[POSE_IDX.leftWrist].valid).toBe(false);
+  });
+
+  it('单点连续低可见度超过保活帧数后标记无效，避免滞留旧位置拉出长线', () => {
+    const smoother = new OnlinePoseKalmanSmoother();
+    for (let k = 0; k < 8; k++) smoother.update(basePose(), SMOOTHER_OPTS);
+
+    let last = smoother.update(basePose(), SMOOTHER_OPTS);
+    for (let k = 1; k <= 8; k++) {
+      const frame = basePose().map((p) => ({ ...p, x: p.x + k * 0.01 }));
+      frame[POSE_IDX.leftWrist] = { x: frame[POSE_IDX.leftWrist].x, y: 0.54, visibility: 0.1 };
+      last = smoother.update(frame, SMOOTHER_OPTS);
+      if (k === 1) expect(last.points[POSE_IDX.leftWrist].valid).toBe(true);
+    }
+    expect(last.points[POSE_IDX.leftWrist].valid).toBe(false);
+  });
+
+  it('关闭卡尔曼去抖再重新开启时，重新贴合当前位置不从陈旧状态回弹', () => {
+    const smoother = new OnlinePoseKalmanSmoother();
+    for (let k = 0; k < 8; k++) smoother.update(basePose(), SMOOTHER_OPTS);
+
+    const moved = basePose().map((p) => ({ ...p, x: p.x + 0.08 }));
+    smoother.update(moved, { ...SMOOTHER_OPTS, enabled: false });
+
+    const resumed = smoother.update(moved, SMOOTHER_OPTS);
+    expect(resumed.points[POSE_IDX.nose].x).toBeCloseTo(moved[POSE_IDX.nose].x, 5);
   });
 });
 
@@ -261,6 +343,113 @@ describe('OnlineActionRecognizer 在线动作识别', () => {
     expect(res.labelCn).toBe('拉弓射箭');
     expect(res.counters.squat).toBe(0);
     expect(res.reason).toContain('拉弓射箭');
+  });
+
+  it('两人出镜时优先分析中央人物，检测顺序变化不切换主体', () => {
+    const center = occludedProfile();
+    const other = basePose().map(p => ({ ...p, x: p.x - 0.25 }));
+    expect(selectPrimaryPose([other, center])).toBe(center);
+    expect(selectPrimaryPose([center, other])).toBe(center);
+    expect(selectPrimaryPose([other])).toBe(other);
+    expect(selectPrimaryPose([])).toEqual([]);
+  });
+
+  it('selectPrimaryPose 过滤全低可见度噪声候选并支持跨帧位置连续锚定', () => {
+    const ghost = basePose().map((p) => ({ ...p, visibility: 0.1 }));
+    expect(selectPrimaryPose([ghost])).toEqual([]);
+
+    const center = basePose();
+    const left = basePose().map((p) => ({ ...p, x: p.x - 0.24 }));
+    // 提供左侧行人上一帧锚点时，保持连续跟踪左侧行人，不向中央跳变
+    expect(selectPrimaryPose([center, left], { previousCenter: { x: 0.27, y: 0.3 } })).toBe(left);
+  });
+
+  it('未检测到人体时输出清晰无姿态状态而不计入误动作', () => {
+    const rec = new OnlineActionRecognizer();
+    const res = rec.update([]);
+    expect(res.hasPose).toBe(false);
+    expect(res.labelCn).toBe('未检测到人体');
+    expect(res.confidence).toBe(0);
+  });
+
+  it('目标切换 poseSwitched=true 时清空时序滑窗防误判但保留已有累计计数', () => {
+    const rec = new OnlineActionRecognizer();
+    for (let k = 0; k < 8; k++) rec.update(handsUpPose());
+    for (let k = 0; k < 8; k++) rec.update(basePose());
+    expect(rec.update(basePose()).counters.handsUp).toBe(1);
+
+    // 正在举双手半途发生目标切换，新目标处于站立态时平滑判定应立即回到站立且保留计数 1
+    for (let k = 0; k < 6; k++) rec.update(handsUpPose(), 0, { raw: handsUpPose(), timeMs: 1000 + k * 33 });
+    const switched = rec.update(basePose(), 0, {
+      raw: basePose(),
+      timeMs: 1300,
+      poseSwitched: true,
+    });
+    expect(switched.smoothedAction).toBe('standing');
+    expect(switched.counters.handsUp).toBe(1);
+  });
+
+  it.each([false, true])('侧身遮挡使用多帧原始观测，避免误计挥手，左右互换 %s', (swap) => {
+    const rec = new OnlineActionRecognizer();
+    const smoother = new OnlinePoseKalmanSmoother();
+    for (let i = 0; i < 10; i++) smoother.update(basePose(), SMOOTHER_OPTS);
+    const frames = Array.from({ length: 20 }, (_, i) => {
+      const raw = occludedProfile();
+      raw[POSE_IDX.rightWrist].x += 0.025 * Math.sin(i * Math.PI / 4);
+      if (swap) {
+        for (const j of [11, 13, 15, 23]) [raw[j], raw[j + 1]] = [raw[j + 1], raw[j]];
+      }
+      const smoothed = smoother.update(raw, SMOOTHER_OPTS);
+      return rec.update(smoothed.points, 0, { raw, timeMs: 33 * i });
+    });
+    expect(frames[1].rawAction).not.toBe('archery');
+    expect(frames[2].rawAction).toBe('archery');
+    expect(frames[19].labelCn).toBe('拉弓射箭');
+    expect(frames[19].reason).toContain('可见度低');
+    expect(frames[19].counters.wave).toBe(0);
+    expect(rec.update(basePose(), 0, { raw: basePose(), timeMs: 0 }).smoothedAction).toBe('standing');
+  });
+
+  it('两腕均不可见、远侧手臂下垂或关节丢失时不使用遮挡补判', () => {
+    const hidden = occludedProfile();
+    hidden[POSE_IDX.rightWrist].visibility = 0.25;
+    const down = occludedProfile();
+    down[POSE_IDX.leftWrist].y = 0.62;
+    const lost = occludedProfile();
+    lost[POSE_IDX.leftElbow].visibility = 0;
+    for (const raw of [hidden, down, lost, []]) {
+      const rec = new OnlineActionRecognizer();
+      for (let i = 0; i < 15; i++) {
+        expect(rec.update(occludedProfile(), 0, { raw, timeMs: i * 40 }).rawAction).not.toBe('archery');
+      }
+    }
+  });
+
+  it('深度遮挡只能短暂延续已确认姿态，手臂放下后立即停止补判', () => {
+    const rec = new OnlineActionRecognizer();
+    const raw = occludedProfile();
+    raw[POSE_IDX.rightWrist].visibility = 0.91;
+    const step = (timeMs: number, visibility: number) => {
+      raw[POSE_IDX.leftWrist].visibility = visibility;
+      return rec.update(raw, 0, { raw, timeMs }).rawAction;
+    };
+    for (const t of [0, 50, 100, 150]) expect(step(t, 0.05)).not.toBe('archery');
+    for (const t of [200, 250, 300]) step(t, 0.2);
+    expect(step(400, 0.05)).toBe('archery');
+    expect(step(900, 0.05)).toBe('archery');
+    expect(step(1000, 0.05)).not.toBe('archery');
+    for (const t of [1100, 1150, 1200]) step(t, 0.2);
+    raw[POSE_IDX.rightWrist].y = 0.6;
+    expect(step(1250, 0.05)).not.toBe('archery');
+  });
+
+  it('相隔太久或重置前的姿态不参与遮挡判定', () => {
+    const rec = new OnlineActionRecognizer();
+    const raw = occludedProfile();
+    const step = (timeMs: number) => rec.update(raw, 0, { raw, timeMs }).rawAction;
+    for (const t of [0, 30, 600, 630]) expect(step(t)).not.toBe('archery');
+    rec.reset();
+    expect(step(660)).not.toBe('archery');
   });
 
   it('半身站立时踝关节低可见度或伪折叠膝角不会误触发深蹲', () => {
@@ -496,6 +685,26 @@ describe('OnlineDeepSortTracker 在线 DeepSORT 跟踪', () => {
     const res = tracker.update([det(100)]);
     expect(res.tracks[0].trackId).toBe(1);
     expect(res.stats.totalCreated).toBe(1);
+  });
+
+  it('过滤非法或零面积检测框，并提前淘汰移出画布边界的 lost 保活轨迹', () => {
+    const tracker = new OnlineDeepSortTracker({ maxAge: 20 });
+    const bad = tracker.update([
+      { box: [Number.NaN, 10, 50, 50], className: 'person', score: 0.9 },
+      { box: [20, 20, 20, 60], className: 'person', score: 0.9 },
+    ]);
+    expect(bad.tracks).toHaveLength(0);
+
+    // 目标靠近右边界并快速向右移动离开 320×240 画布
+    for (let k = 0; k < 6; k++) {
+      tracker.update([{ box: [240 + k * 14, 80, 280 + k * 14, 160], className: 'person', score: 0.9 }], undefined, 320, 240);
+    }
+    let res = tracker.update([], undefined, 320, 240);
+    for (let k = 0; k < 5; k++) {
+      res = tracker.update([], undefined, 320, 240);
+    }
+    // 远低于 maxAge=20 但框已完全飞出右边界，应被提前淘汰
+    expect(res.tracks).toHaveLength(0);
   });
 });
 

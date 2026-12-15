@@ -34,6 +34,24 @@ async function setup() {
   return { ...view, getUserMedia, start, video: view.container.querySelector('video')! };
 }
 
+it('视频解码失败时可以重新加载，自动播放被拦截时仍可手动继续', async () => {
+  const { video } = await setup();
+  const play = vi.mocked(HTMLMediaElement.prototype.play);
+  play.mockRejectedValueOnce(new DOMException('decode', 'NotSupportedError'));
+  await act(async () => { fireEvent.click(screen.getByText('内置样例视频')); });
+  expect(screen.getByRole('alert').textContent).toContain('样例视频加载失败');
+  expect(screen.queryByText('继续推理')).toBeNull();
+  play.mockRejectedValueOnce(new DOMException('blocked', 'NotAllowedError'));
+  await act(async () => { fireEvent.click(screen.getByText('重试视频')); });
+  expect(screen.queryByRole('alert')).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByText('继续推理')); });
+  expect(screen.getByText('暂停推理')).toBeTruthy();
+  Object.defineProperty(video, 'error', { value: { code: 3 } });
+  fireEvent.error(video);
+  expect(screen.getByText('重试视频')).toBeTruthy();
+  expect(screen.queryByText('暂停推理')).toBeNull();
+});
+
 it('等待模型时切换输入源不会再请求授权', async () => {
   const { start, getUserMedia } = await setup();
   const pending = Promise.withResolvers<{ backend: 'WASM CPU' }>();

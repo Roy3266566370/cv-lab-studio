@@ -1,5 +1,150 @@
 import { defineFlowchart } from '../../components/workbench/flowchartLayout';
-import { FACE_LIVE_VISUALS, FACE_VISUALS, FACENET_VISUALS, RETINAFACE_VISUALS } from './flowVisuals';
+import {
+  ARCFACE_VISUALS, FACE_LIVE_VISUALS, FACE_VISUALS, FACENET_VISUALS, LBP_FACE_VISUALS, RETINAFACE_VISUALS,
+} from './flowVisuals';
+
+const lbpSource = 'src/core/algorithms/lbpFace.ts';
+const arcSource = 'src/core/algorithms/arcface.ts';
+
+export const LBP_FACE_FLOWCHART = defineFlowchart({
+  id: 'lbp-face', visualCards: 'compact', visuals: LBP_FACE_VISUALS,
+  title: 'LBP 人脸识别 · 从邻域纹理到身份判决',
+  subtitle: '复用 RetinaFace 检测与五点对齐结果，在浏览器逐像素计算特征。',
+  steps: ['对齐与光照归一化', '逐像素 LBP 编码', '分块直方图拼接', '距离与拒识'],
+  rows: [[
+    {
+      id: 'input', kind: 'io', label: '对齐人脸输入', stepIndex: 0,
+      inputSpec: '人脸框和五个关键点', outputSpec: '100×100 对齐人脸',
+      explanation: '先检测人脸，再将双眼、鼻尖和嘴角映射到统一模板。实验从保存的对齐裁剪图开始，保证各块覆盖相近的面部区域。',
+      formulaText: 'p′ = A p + t',
+      code: { python: ['box, points = detect(image)', 'A = similarity(points, template)',
+        'aligned = warp(image, A)', 'face = resize(aligned, (100, 100))'], pythonHighlight: [1, 2] },
+    },
+    {
+      id: 'gray', kind: 'op', label: '灰度与光照均衡', stepIndex: 0,
+      inputSpec: '100×100 RGB', outputSpec: '0 到 255 的灰度矩阵',
+      explanation: '将 RGB 转成灰度，按灰度累积分布拉伸对比度。严格递增的映射保留大小顺序，量化与饱和可能让相邻灰度变成相同值。',
+      formulaText: 'g′ = 255 (CDF(g) − CDF_{min}) / (N − CDF_{min})',
+      code: { python: ['gray = rgb_to_gray(face)', 'hist = bincount(gray.ravel(), minlength=256)',
+        'cdf = hist.cumsum()', 'if equalize: gray = stretch(cdf, gray)'], pythonHighlight: [2, 3],
+        typescript: ['const cdf = grayHistogram(gray);', 'const first = cdf.find(n => n > 0) ?? 0;',
+          'if (first === gray.length) return gray.slice();', 'for (let i = 1; i < 256; i++) cdf[i] += cdf[i - 1];'],
+        typescriptHighlight: [3], sourceRef: lbpSource },
+    },
+    {
+      id: 'encode', kind: 'key', label: '3×3 逐像素 LBP 编码', stepIndex: 1,
+      inputSpec: '中心灰度和八邻域', outputSpec: '8 位编码图',
+      explanation: '左上角为最高位，顺时针比较到左侧。邻居大于或等于中心记 1，较小记 0。边缘用最近的有效像素补齐。',
+      formulaText: 'LBP = Σ_{p=0}^7 s(g_p − g_c) · 2^p',
+      code: { python: ['code = 0', 'for g in clockwise_from_top_left(patch):', '    bit = int(g >= center)',
+        '    code = (code << 1) | bit'], pythonHighlight: [2, 3],
+        typescript: ['let code = 0;', 'for (const i of ring) {', '  code = (code << 1) | Number(window[i] >= window[4]);', '}'],
+        typescriptHighlight: [2], sourceRef: lbpSource },
+    },
+  ], [
+    {
+      id: 'uniform', kind: 'op', label: '59 桶均衡模式映射', stepIndex: 1,
+      inputSpec: '256 种二进制模式', outputSpec: '58 个均衡桶与 1 个杂项桶',
+      explanation: '把末位和首位也相连。跳变不超过两次的模式单独保留，其余 198 种共用编号 58。旋转保留跳变数，但可能改变编码和桶号。',
+      formulaText: 'U = |b_7 − b_0| + Σ_{p=1}^7 |b_p − b_{p-1}|',
+      code: { python: ['next_bin = 0', 'for code in range(256):', '    uniform = transitions(code) <= 2',
+        '    lut[code] = next_bin if uniform else 58', '    next_bin += int(uniform)'], pythonHighlight: [2, 3],
+        typescript: ['for (let code = 0; code < 256; code++) {', '  lut[code] = countBitTransitions(code) <= 2 ? next++ : 58;', '}'],
+        typescriptHighlight: [1], sourceRef: lbpSource },
+    },
+    {
+      id: 'blocks', kind: 'key', label: '8×8 分块拼接', stepIndex: 2,
+      inputSpec: '纹理桶号图', outputSpec: '默认 3776 维 LBPH 向量',
+      explanation: '网格保留眼眶、鼻翼和嘴角的空间关系。各块按实际像素数归一化，再按从左到右、从上到下的顺序拼接。',
+      formulaText: 'Dim = 8 × 8 × 59 = 3776',
+      code: { python: ['features = []', 'for block in grid(code_map, rows, cols):', '    counts = histogram(block, bins)',
+        '    features.extend(counts / block.size)'], pythonHighlight: [2, 3],
+        typescript: ['const bins = useUniform ? 59 : 256;', 'const blocks = gridRows * gridCols;',
+          'const descriptor = new Float32Array(blocks * bins);'], typescriptHighlight: [2], sourceRef: lbpSource },
+    },
+    {
+      id: 'match', kind: 'out', label: '卡方距离与阈值判决', stepIndex: 3,
+      inputSpec: '五个分块特征向量', outputSpec: '5×5 距离矩阵、验证与检索结果',
+      explanation: '1:1 验证指定样本对。1:N 检索排除查询图自身，取其余样本中距离最小者。小于阈值才接受，否则拒识。',
+      formulaText: 'χ²(P,Q) = Σ_i (P_i − Q_i)² / (P_i + Q_i + ε)',
+      code: { python: ['d = ((P - Q)**2 / (P + Q + eps)).sum()', 'accept = d < tau',
+        'best = nearest_other(query, gallery)', 'result = best if best.distance < tau else None'], pythonHighlight: [0, 1, 3],
+        typescript: ['let sum = 0;', 'for (let i = 0; i < h1.length; i++) {',
+          '  sum += (h1[i] - h2[i]) ** 2 / (h1[i] + h2[i] + 1e-10);', '}'],
+        typescriptHighlight: [2], sourceRef: lbpSource },
+    },
+  ]],
+  edges: [['input', 'gray'], ['gray', 'encode'], ['encode', 'uniform'], ['uniform', 'blocks'], ['blocks', 'match']],
+});
+
+export const ARCFACE_FLOWCHART = defineFlowchart({
+  id: 'arcface-margin', visualCards: 'compact', visuals: ARCFACE_VISUALS,
+  title: 'ArcFace · 单位超球面上的角度间隔',
+  subtitle: '用二维截面观察真实类的得分变化，再比较相同初始样本的优化轨迹。',
+  steps: ['开集识别与裕度', '单位圆与角度间隔', '四种损失对比', '类内紧致模拟'],
+  rows: [[
+    {
+      id: 'feature', kind: 'io', label: '嵌入特征与类权重', stepIndex: 0,
+      inputSpec: '人脸特征 x 和分类权重 W', outputSpec: '样本与各类别的得分',
+      explanation: '普通分类只要求正确类分数最高。开集识别还要分辨训练中没见过的人，贴边样本遇到遮挡或侧脸时容易越界。',
+      formulaText: 'z_j = W_jᵀ x',
+      code: { python: ['x = encoder(face)', 'W = classifier.weight', 'scores = W @ x',
+        'winner = scores.argmax()'], pythonHighlight: [2, 3] },
+    },
+    {
+      id: 'unit', kind: 'op', label: 'L2 归一化', stepIndex: 1,
+      inputSpec: '特征与类权重向量', outputSpec: '单位超球面上的方向',
+      explanation: '消除向量长度的影响，单位特征和单位类权重的点积就是夹角余弦。二维示意中的每个方向都位于同一单位圆上。',
+      formulaText: 'x̂ = x / ‖x‖₂, Ŵ_j = W_j / ‖W_j‖₂',
+      code: { python: ['x = x / norm(x)', 'for j in range(classes):', '    W[j] /= norm(W[j])',
+        'cosines = W @ x'], pythonHighlight: [0, 2],
+        typescript: ['const norm = Math.hypot(...v);', 'return v.map(x => x / norm);'],
+        typescriptHighlight: [1], sourceRef: arcSource },
+    },
+    {
+      id: 'theta', kind: 'op', label: '反余弦求夹角', stepIndex: 1,
+      inputSpec: '真实类与样本的点积', outputSpec: '0 到 π 的弧度值',
+      explanation: '先把点积限制在有效范围内，再用反余弦得到最小夹角。拖动样本可同时看到它和两个类中心的夹角。',
+      formulaText: 'θ_{y_i} = arccos(Ŵ_{y_i}ᵀ x̂)',
+      code: { python: ['c = dot(W[y], x)', 'c = clip(c, -1, 1)', 'theta = arccos(c)',
+        'degrees = theta * 180 / pi'], pythonHighlight: [1, 2],
+        typescript: ['const cosThetaTarget = Math.cos(thetaTargetDeg * rad);', 'const thetaTargetRad = Math.acos(cosThetaTarget);'],
+        typescriptHighlight: [1], sourceRef: arcSource },
+    },
+  ], [
+    {
+      id: 'margin', kind: 'key', label: '添加角度间隔', stepIndex: 1,
+      inputSpec: '真实类夹角与间隔 m', outputSpec: '惩罚后的目标余弦',
+      explanation: '只增加真实类的夹角，竞争类保持原分数。琥珀色空带内的样本虽然已分对，仍需继续靠近类中心。超过 π 时用单调延拓。',
+      formulaText: 'ψ(θ) = cos(θ + m)',
+      code: { python: ['psi = cos(theta + m)', 'if theta + m > pi:', '    psi = cos(theta) - m * sin(m)',
+        'cosines[y] = psi'], pythonHighlight: [0, 2],
+        typescript: ['return theta + m <= Math.PI ? Math.cos(theta + m) : cosine - m * Math.sin(m);'],
+        typescriptHighlight: [0], sourceRef: arcSource },
+    },
+    {
+      id: 'scale', kind: 'op', label: '缩放目标与竞争得分', stepIndex: 2,
+      inputSpec: '各类余弦分数与 s', outputSpec: '缩放后的 logits',
+      explanation: '统一乘正数 s 不会移动分类边界，却会改变 Softmax 概率和交叉熵的陡峭程度。对比曲线时保持竞争类角度固定。',
+      formulaText: 'z_y = s · ψ(θ_y), z_j = s · cos(θ_j)',
+      code: { python: ['scores = cosines.copy()', 'scores[y] = psi', 'logits = s * scores',
+        'prob = softmax(logits)'], pythonHighlight: [1, 2],
+        typescript: ['const targetLogit = scaleS * marginModifiedCos;', 'const otherLogit = scaleS * Math.cos(thetaOtherDeg * rad);'],
+        typescriptHighlight: [0, 1], sourceRef: arcSource },
+    },
+    {
+      id: 'train', kind: 'out', label: '交叉熵与类内紧致', stepIndex: 3,
+      inputSpec: '四类得分与真实标签', outputSpec: '样本方向更新及类间空带',
+      explanation: '固定四个类中心，按交叉熵的角度梯度更新样本方向。比较两组相同初始化下的平均角偏差和最近异类样本间隔。',
+      formulaText: 'L = −log P_y, φ′ = φ − η · ∂L/∂φ',
+      code: { python: ['p = softmax(logits)', 'loss = -log(p[y])', 'grad = dot(p - one_hot(y), dz_dphi)',
+        'phi -= clip(lr * grad, -limit, limit)'], pythonHighlight: [2, 3],
+        typescript: ['const step = Math.min(Math.abs(offset), 0.09, Math.abs(gradient) * 0.025);',
+          'return offset - Math.sign(gradient) * step;'], typescriptHighlight: [1], sourceRef: arcSource },
+    },
+  ]],
+  edges: [['feature', 'unit'], ['unit', 'theta'], ['theta', 'margin'], ['margin', 'scale'], ['scale', 'train']],
+});
 
 const faceDraft = {
   id: "face",

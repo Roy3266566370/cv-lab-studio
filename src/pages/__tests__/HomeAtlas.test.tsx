@@ -6,6 +6,14 @@ import App from '../../App';
 import * as registry from '../../core/registry';
 import HomeAtlas from '../HomeAtlas';
 
+// 导航测试只检查传给图表的数据，避免在无画布的环境中初始化绘图引擎。
+vi.mock('../../components/charts/MetricChart', () => ({
+  MetricChart: ({ option, onDataClick }: { option: unknown; onDataClick?: (i: number) => void }) =>
+    <div data-testid="metric" data-option={JSON.stringify(option)}>
+      {onDataClick && <button onClick={() => onDataClick(3)}>选择第四根柱</button>}
+    </div>,
+}));
+
 vi.mock('../../components/layout/PrismBackdrop', () => ({
   HeroConstellationCanvas: () => null,
   PrismBackdrop: () => null,
@@ -82,16 +90,92 @@ describe('课件章节导航', () => {
     expect(cards.slice(0, 6).every((card) => card.parentElement?.classList.contains('ha-atlas-grid'))).toBe(true);
     expect(cards[6].classList.contains('ha-mod-card--featured')).toBe(true);
     const entries = chapters.getAllByRole('link').map((link) => link.getAttribute('href')).filter((href) => href?.includes('?entry='));
-    expect(entries).toHaveLength(29);
-    expect(new Set(entries).size).toBe(29);
+    expect(entries).toHaveLength(37);
+    expect(new Set(entries).size).toBe(37);
+    expect(entries.filter(path => path?.includes('ch3-classification'))).toEqual(
+      ['bovw-svm', 'lenet-studio', 'alexnet-cnn', 'vgg-stack', 'googlenet-inception', 'resnet-cifar']
+        .map(id => registry.chapterPath('ch3-classification', id)),
+    );
     expect(document.body.textContent).not.toContain('.pdf');
   });
+
+  it.each([
+    ['alexnet-cnn', 'AlexNet', 'AlexNet 深度架构与训练突破', 'lenet-studio', 'vgg-stack'],
+    ['vgg-stack', 'VGG', 'VGG 3×3 小核堆叠与感受野', 'alexnet-cnn', 'googlenet-inception'],
+    ['googlenet-inception', 'GoogLeNet', 'GoogLeNet Inception 多尺度与瓶颈', 'vgg-stack', 'resnet-cifar'],
+  ])('%s 的专注视图、前后导航和沙盒联动', async (id, name, title, prev, next) => {
+    const path = (key: string) => registry.chapterPath('ch3-classification', key);
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#' + path(id));
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: title, level: 2 }, { timeout: 10000 })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: new RegExp(name), selected: true })).toBeTruthy();
+    expect(screen.getByRole('group', { name: new RegExp(name + '.*矢量流程图') })).toBeTruthy();
+    expect(screen.getByText('STEP 1/3')).toBeTruthy();
+    for (const other of ['AlexNet', 'VGG', 'GoogLeNet'].filter(o => o !== name)) {
+      expect(screen.queryByRole('button', { name: new RegExp(other) })).toBeNull();
+      expect(screen.queryByRole('heading', { name: new RegExp(other) })).toBeNull();
+    }
+    const nav = within(screen.getByRole('navigation', { name: '实验章节导航' }));
+    expect(nav.getByRole('link', { name: /上一节/ }).getAttribute('href')).toBe('#' + path(prev));
+    expect(nav.getByRole('link', { name: /下一节/ }).getAttribute('href')).toBe('#' + path(next));
+    expect(document.body.textContent).not.toContain('.pdf');
+
+    // 通过流程节点进入第二步，验证控件、实时代入与图表同步更新。
+    fireEvent.click(screen.getByRole('button', { name: /节点 4：/ }));
+    expect(screen.getByText('STEP 2/3')).toBeTruthy();
+    const adjust = (label: string, value: string) =>
+      fireEvent.change(screen.getByRole('slider', { name: label }), { target: { value } });
+    const chartData = () => screen.getByTestId('metric').getAttribute('data-option');
+    if (id === 'alexnet-cnn') {
+      const before = chartData();
+      adjust('测试输入 z₀', '0');
+      expect(chartData()).not.toBe(before);
+      expect(screen.getByText('梯度残留 ≈ 1.526e-5')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /节点 5：/ }));
+      fireEvent.click(screen.getByRole('button', { name: '推理' }));
+      expect(screen.getByText('32/32')).toBeTruthy();
+    } else if (id === 'vgg-stack') {
+      adjust('堆叠层数 n', '2');
+      expect(screen.getByText('73,728 / 102,400')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /节点 5：/ }));
+      const before = chartData();
+      fireEvent.click(screen.getByRole('button', { name: 'VGG-19' }));
+      expect(chartData()).not.toBe(before);
+      expect(screen.getByText('143,667,240')).toBeTruthy();
+    } else {
+      const before = chartData();
+      adjust('5×5 前通道 b5Reduce', '32');
+      expect(chartData()).not.toBe(before);
+      fireEvent.click(screen.getByRole('button', { name: '关闭 1×1 降维' }));
+      expect(screen.getByText('120,422,400')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: /节点 5：/ }));
+      expect(screen.getByRole('link', { name: 'VGG-16' }).getAttribute('href')).toBe('#' + path(prev));
+    }
+    expect(screen.getByText('STEP 3/3')).toBeTruthy();
+  }, 15000);
 
   it('使用新章节路径直达共享实验的对应模式', () => {
     render(<MemoryRouter><HomeAtlas /></MemoryRouter>);
     const entries = [
       ['HOG 梯度方向直方图描述子', '/chapter/ch2-basics?entry=hog-descriptor'],
+      ['AlexNet 深度架构与训练突破', '/chapter/ch3-classification?entry=alexnet-cnn'],
+      ['星图 · AlexNet', '/chapter/ch3-classification?entry=alexnet-cnn'],
+      ['VGG 3×3 小核堆叠与感受野', '/chapter/ch3-classification?entry=vgg-stack'],
+      ['星图 · VGG', '/chapter/ch3-classification?entry=vgg-stack'],
+      ['GoogLeNet Inception 多尺度与瓶颈', '/chapter/ch3-classification?entry=googlenet-inception'],
+      ['星图 · GoogLeNet', '/chapter/ch3-classification?entry=googlenet-inception'],
       ['SLIC 超像素贴合迭代', '/chapter/ch4-segmentation?entry=slic-superpixel'],
+      ['U-Net 对称编解码与通道拼接', '/chapter/ch4-segmentation?entry=unet-skip'],
+      ['星图 · U-Net', '/chapter/ch4-segmentation?entry=unet-skip'],
+      ['DeepLab 空洞卷积与 ASPP', '/chapter/ch4-segmentation?entry=deeplab-aspp'],
+      ['星图 · DeepLab', '/chapter/ch4-segmentation?entry=deeplab-aspp'],
+      ['YOLOv2 改进：Darknet-19 与先验框聚类', '/chapter/ch5-detection?entry=yolov2-anchor'],
+      ['星图 · YOLOv2', '/chapter/ch5-detection?entry=yolov2-anchor'],
+      ['LBP 局部二值模式人脸识别', '/chapter/ch6-recognition?entry=lbp-face'],
+      ['星图 · LBP 人脸', '/chapter/ch6-recognition?entry=lbp-face'],
+      ['ArcFace 加性角度间隔损失', '/chapter/ch6-recognition?entry=arcface-margin'],
+      ['星图 · ArcFace', '/chapter/ch6-recognition?entry=arcface-margin'],
       ['实战 · 摄像头实时多目标跟踪', '/chapter/ch7-tracking?entry=live-mot'],
       ['I3D 3D 卷积视频动作识别', '/chapter/ch8-action?entry=i3d-action'],
       ['实战 · 摄像头实时骨骼动作识别', '/chapter/ch8-action?entry=live-action'],
@@ -100,6 +184,71 @@ describe('课件章节导航', () => {
       expect(screen.getByRole('link', { name }).getAttribute('href')).toBe(href);
     }
   });
+
+  it('CH4 U-Net 切换尺寸、选层、改变通道、模拟全背景并直达 DeepLab', async () => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#/chapter/ch4-segmentation?entry=unet-skip');
+    render(<App />);
+    const click = (name: RegExp | string) => fireEvent.click(screen.getByRole('button', { name }));
+    expect(await screen.findByRole('heading', { name: 'U-Net 对称编解码与通道拼接' }, { timeout: 10000 })).toBeTruthy();
+    expect(screen.getAllByText('256 → 256').length).toBeGreaterThan(0);
+    click(/原论文 Valid/);
+    click('解码器 D1');
+    expect(screen.getByText(/每边裁掉 88 px/)).toBeTruthy();
+    expect(screen.getByText('388×388 × 64')).toBeTruthy();
+    click(/节点 5：/);
+    fireEvent.change(screen.getByRole('slider', { name: '每路特征通道 C' }), { target: { value: '3' } });
+    expect(screen.getByText('512×')).toBeTruthy();
+    click(/节点 6：/);
+    click(/全猜背景/);
+    expect(screen.getByText('98%')).toBeTruthy();
+    expect(screen.getByText('1.00')).toBeTruthy();
+    expect(screen.getByText(/200 个前景像素全部漏检/)).toBeTruthy();
+    click(/4 分割架构对比/);
+    expect(screen.getByRole('link', { name: '查看 FCN' }).getAttribute('href')).toBe('#/chapter/ch4-segmentation?entry=deconv-fcn');
+    fireEvent.click(screen.getByRole('link', { name: /进入 DeepLab/ }));
+    expect(window.location.hash).toBe('#/chapter/ch4-segmentation?entry=deeplab-aspp');
+    expect(await screen.findByRole('heading', { name: 'DeepLab 空洞卷积与 ASPP' }, { timeout: 10000 })).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  }, 20000);
+
+  it('CH4 DeepLab 四步联动覆盖网格、双边核、全局分支和计算量', async () => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#/chapter/ch4-segmentation?entry=deeplab-aspp');
+    render(<App />);
+    const click = (name: RegExp | string) => fireEvent.click(screen.getByRole('button', { name }));
+    const slide = (name: RegExp, value: string) => fireEvent.change(screen.getByRole('slider', { name }), { target: { value } });
+    expect(await screen.findByRole('heading', { name: 'DeepLab 空洞卷积与 ASPP' }, { timeout: 10000 })).toBeTruthy();
+    slide(/膨胀率/, '4');
+    expect(screen.getByText('13×13')).toBeTruthy();
+    click(/两层 r=/);
+    expect(screen.getByText('56')).toBeTruthy();
+    click('Multi-Grid [1,2,4]');
+    expect(screen.getByText('225 / 225', { selector: 'dd' })).toBeTruthy();
+    click(/2 输出步幅/);
+    click(/OS = 8/);
+    expect(screen.getByText(/4,096 个位置/)).toBeTruthy();
+    const curves = () => screen.getByTestId('metric').getAttribute('data-option');
+    const initial = curves();
+    slide(/颜色尺度/, '0.9');
+    expect(curves()).not.toBe(initial);
+    const colored = curves();
+    slide(/空间尺度/, '1');
+    expect(curves()).not.toBe(colored);
+    click(/3 ASPP 多尺度/);
+    click(/v2 · ASPP-L/);
+    click(/3×3 · r=24/);
+    expect(screen.getByText('1 / 9')).toBeTruthy();
+    click(/v3 · 5/);
+    click(/Image Pooling/);
+    expect(screen.getByText('全部位置')).toBeTruthy();
+    click(/4 版本演进/);
+    expect(screen.getByText('86.9%')).toBeTruthy();
+    expect(screen.getByText('88.5%', { selector: 'dd' })).toBeTruthy();
+    slide(/输出通道/, '1024');
+    expect(screen.getByText('88.8%', { selector: 'dd' })).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
+  }, 20000);
 
   it('从旧 HOG 链接打开 CH2 及所属标签，并启动 HOG 视角', async () => {
     mockLabEnvironment();
@@ -122,6 +271,103 @@ describe('课件章节导航', () => {
     expect(screen.getByText('STEP 2/3')).toBeTruthy();
   });
 
+  it('CH5 直达 YOLOv2，四步联动并保持离线', async () => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#/chapter/ch5-detection?entry=yolov2-anchor');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'YOLOv2 改进：Darknet-19 与先验框聚类' }, { timeout: 10000 })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /YOLOv2/, selected: true })).toBeTruthy();
+    const adjust = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('slider', { name }), { target: { value } });
+    const jump = (node: number) => fireEvent.click(screen.getByRole('button', { name: new RegExp('节点 ' + node + '：') }));
+    expect(screen.getByText('13 × 13 × 5 = 845 个候选框')).toBeTruthy();
+    adjust('输入分辨率', '608');
+    expect(screen.getByText('19 × 19 × 5 = 1805 个候选框')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '浅层像素 15' }));
+    expect(screen.getByText('(3, 3) → (1, 1) · 通道槽 3')).toBeTruthy();
+    jump(4);
+    expect(screen.getByText('STEP 2/4')).toBeTruthy();
+    const before = screen.getByText(/^平均 IoU = /).textContent;
+    fireEvent.click(screen.getByRole('button', { name: '欧氏距离' }));
+    expect(screen.getByText(/^平均 IoU = /).textContent).not.toBe(before);
+    adjust('聚类数 K', '12');
+    adjust('迭代回放', '0');
+    expect(screen.getByText('回放中')).toBeTruthy();
+    jump(6);
+    expect(screen.getByText('STEP 3/4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /测试极端值/ }));
+    adjust('ty', '-4');
+    expect(screen.getByText('σ = (0.971, 0.018)')).toBeTruthy();
+    expect(screen.getByText('线性中心越界，Sigmoid 留在格内')).toBeTruthy();
+    jump(8);
+    expect(screen.getByText('STEP 4/4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '选择第四根柱' }));
+    expect(screen.getByText('净变化 -0.3 个 mAP 点')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'YOLOv1' }).getAttribute('href')).toBe('#/chapter/ch5-detection?entry=yolov1-decode');
+    expect(screen.getByRole('link', { name: 'YOLOv3' }).getAttribute('href')).toBe('#/chapter/ch5-detection?entry=yolov3-nms');
+    expect(document.body.textContent).not.toContain('.pdf');
+    expect(fetch).not.toHaveBeenCalled();
+  }, 15000);
+
+  it('CH6 对齐图不可用时 LBP 使用校准图，分块设置沿用到三种距离判决', async () => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#/chapter/ch6-recognition?entry=lbp-face');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'LBP 局部二值模式人脸识别' }, { timeout: 10000 })).toBeTruthy();
+    const tabs = within(screen.getByRole('tablist', { name: '实验算法切换' }));
+    expect(tabs.getAllByRole('tab').map(t => t.textContent?.replace(/^\d+/, '').trim()))
+      .toEqual(['RetinaFace', 'LBP 人脸', 'FaceNet', 'ArcFace', '在线实战']);
+    expect(await screen.findByText(/真实对齐脸 0\/5/)).toBeTruthy();
+    const click = (name: RegExp | string) => fireEvent.click(screen.getByRole('button', { name }));
+    click(/节点 3：/);
+    expect(screen.getByText(/中心 \(36, 40\)/)).toBeTruthy();
+    fireEvent.change(screen.getByRole('slider', { name: '像素 x' }), { target: { value: '0' } });
+    expect(screen.getByText(/中心 \(0, 40\)/)).toBeTruthy();
+    click(/节点 5：/);
+    expect(screen.getByText('8 × 8 × 59 = 3776')).toBeTruthy();
+    click('完整 256 桶');
+    expect(screen.getByText('8 × 8 × 256 = 16384')).toBeTruthy();
+    click('6×6');
+    click(/节点 6：/);
+    expect(screen.getByText(/6×6 网格 · 256 桶 · 9216 维/)).toBeTruthy();
+    for (const name of ['卡方距离 χ²', '欧氏距离', '直方图交集']) {
+      click(name);
+      expect(within(screen.getByRole('table')).getAllByRole('button')).toHaveLength(25);
+    }
+    fireEvent.change(screen.getByRole('slider', { name: '拒识阈值 τ' }), { target: { value: '0' } });
+    expect(screen.getByText('D ≥ τ，拒识')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('.pdf');
+  }, 15000);
+
+  it('CH6 ArcFace 调节间隔和尺度，比较四种损失并回放聚类', async () => {
+    mockLabEnvironment();
+    window.history.replaceState(null, '', '/#/chapter/ch6-recognition?entry=arcface-margin');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'ArcFace 加性角度间隔损失' }, { timeout: 10000 })).toBeTruthy();
+    const adjust = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole('slider', { name }), { target: { value } });
+    const jump = (n: number) => fireEvent.click(screen.getByRole('button', { name: new RegExp('节点 ' + n + '：') }));
+    expect(screen.getByText('空带合计 57.3°')).toBeTruthy();
+    jump(4);
+    adjust('角度间隔 m', '0');
+    expect(screen.getByText('空带合计 0.0°')).toBeTruthy();
+    adjust('角度间隔 m', '0.7');
+    adjust('样本夹角 θ₁', '170');
+    expect(screen.getByText(/超过 π，使用单调延拓/)).toBeTruthy();
+    jump(5);
+    expect(screen.getByText('空带合计 80.2°')).toBeTruthy();
+    const loss = () => screen.getAllByTestId('metric')[1].getAttribute('data-option');
+    const before = loss();
+    adjust('缩放因子 s', '64');
+    expect(loss()).not.toEqual(before);
+    jump(6);
+    adjust('训练迭代', '20');
+    expect(screen.getByRole('button', { name: '重新播放' })).toBeTruthy();
+    expect(screen.getByText('第 20 步 · ArcFace')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('.pdf');
+    expect(fetch).not.toHaveBeenCalled();
+  }, 15000);
+
   it('CH5 Viola-Jones 专注视图仅展示人脸检测流程且隐藏 HOG 切换', async () => {
     mockLabEnvironment();
     window.history.replaceState(null, '', '/#/chapter/ch5-detection?entry=viola-jones');
@@ -137,10 +383,15 @@ describe('课件章节导航', () => {
   it.each([
     ['ch4-segmentation', [
       'Canny 5 步边缘解剖', 'Mean Shift 核密度漂移', 'SLIC 超像素贴合迭代', '转置卷积与 FCN 跳跃连接',
+      'U-Net 对称编解码与通道拼接', 'DeepLab 空洞卷积与 ASPP',
+    ]],
+    ['ch6-recognition', [
+      'RetinaFace 检测与 5 点对齐', 'LBP 局部二值模式人脸识别', 'FaceNet 128D 嵌入与阈值拒识',
+      'ArcFace 加性角度间隔损失', '在线人脸识别实战（选做）',
     ]],
     ['ch5-detection', [
       'Viola–Jones 积分图与级联', 'HOG + SVM 车辆滑窗检测', 'Faster R-CNN 两阶段检测',
-      'Mask R-CNN 实例分割', 'YOLOv1 网格解码解剖台（选做）', 'YOLOv3 特征网格与实时 NMS',
+      'Mask R-CNN 实例分割', 'YOLOv1 网格解码解剖台（选做）', 'YOLOv2 改进：Darknet-19 与先验框聚类', 'YOLOv3 特征网格与实时 NMS',
     ]],
   ])('%s 按讲解顺序排列实验，并默认打开第一节', async (chapter, titles) => {
     mockLabEnvironment();
@@ -149,6 +400,10 @@ describe('课件章节导航', () => {
 
     const tabs = within(await screen.findByRole('tablist', { name: '实验算法切换' }));
     expect(tabs.getAllByRole('tab').map((tab) => tab.getAttribute('title'))).toEqual(titles);
+    if (chapter === 'ch4-segmentation') {
+      expect(tabs.getAllByRole('tab').map(tab => tab.textContent?.replace(/^\d+/, '').trim()))
+        .toEqual(['Canny', 'Mean Shift', 'SLIC', 'FCN', 'U-Net', 'DeepLab']);
+    }
     expect(tabs.getByRole('tab', { selected: true }).getAttribute('title')).toBe(titles[0]);
   });
 

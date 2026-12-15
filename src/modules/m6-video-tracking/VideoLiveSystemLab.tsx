@@ -28,6 +28,8 @@ import {
   ACTION_LABEL_CN,
   OnlineActionRecognizer,
   OnlinePoseKalmanSmoother,
+  computePoseAnchorCenter,
+  selectPrimaryPose,
   type ActionFrameResult,
 } from '../../core/algorithms/liveActionEngine';
 import {
@@ -120,6 +122,8 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   const [loadState, setLoadState] = useState<LoadState>('idle');
   const [loadStage, setLoadStage] = useState<string>('');
   const [loadError, setLoadError] = useState<string>('');
+  const [videoError, setVideoError] = useState('');
+  const [videoAttempt, setVideoAttempt] = useState(0);
   const [backend, setBackend] = useState<VisionBackend | null>(null);
 
   // ===== 实时指标 =====
@@ -165,6 +169,8 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   const loopVersion = useRef(0);
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const lastTickRef = useRef<number>(0);
+  const fpsEmaRef = useRef<number>(0);
+  const primaryPoseCenterRef = useRef<{ x: number; y: number } | null>(null);
   /** 上一次已推理的视频时间戳：避免高刷屏对同一静止帧重复推理 */
   const lastVideoTimeRef = useRef<number>(-1);
   /** 组件是否仍挂载：卸载后禁止回写状态与启动残留循环 */
@@ -230,10 +236,17 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   // 工具：清空引擎与绘制
   // -------------------------------------------------------------------
   const resetEngines = useCallback(() => {
+    const hadFrame = lastStageFrameRef.current !== null;
     smoother.reset();
     recognizer.reset();
     tracker.reset();
+    primaryPoseCenterRef.current = null;
     lastStageFrameRef.current = null;
+    if (hadFrame && stageCanvasRef.current) {
+      const c = stageCanvasRef.current;
+      const ctx = c.getContext('2d');
+      ctx?.clearRect(0, 0, c.width, c.height);
+    }
     setActionResult(null);
     setMotResult(null);
     setFocusedTrackId(null);
@@ -254,6 +267,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     if (rafRef.current != null) window.cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     videoRef.current?.pause();
+    fpsEmaRef.current = 0;
     setFps(0);
   }, []);
 
@@ -364,7 +378,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     ctx.save();
     drawFrameToStage(ctx, frame.image);
     if (frame.mode === 'action') {
-      if (frame.points.length > 0) drawActionOverlay(ctx, w, h, frame.points, frame.result, stage, {
+      drawActionOverlay(ctx, w, h, frame.points, frame.result, stage, {
         mirrored: isMirrored(), showRaw: showRawRef.current, showAngles: showAnglesRef.current,
       });
     } else {
@@ -395,9 +409,11 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     const now = performance.now();
     const delta = now - lastTickRef.current;
     lastTickRef.current = now;
-    const value = delta > 0 ? 1000 / delta : 0;
-    setFps((previous) => previous === 0 ? value : previous * 0.7 + value * 0.3);
-    return value;
+    const value = delta > 0 ? Math.min(120, 1000 / delta) : 0;
+    const smooth = fpsEmaRef.current === 0 ? value : fpsEmaRef.current * 0.7 + value * 0.3;
+    fpsEmaRef.current = smooth;
+    setFps(smooth);
+    return smooth;
   }, []);
 
   const processVideoFrame = useCallback(
@@ -413,20 +429,30 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
       if (!workCtx) return;
 
       const frameMode = modeRef.current;
+      const looped = lastVideoTimeRef.current >= 0 && video.currentTime < lastVideoTimeRef.current;
 
       if (frameMode === 'action') {
-        const { poses, inferenceMs } = await detectPoseOnVideo(video, 1);
+        const timeMs = video.currentTime * 1000;
+        const { poses, inferenceMs } = await detectPoseOnVideo(video, sourceRef.current === 'camera' ? 1 : 2);
         // 推理返回后复核循环与模式，避免快速切换时旧结果回写覆盖新模式状态
         if (version !== loopVersion.current || !runningRef.current || modeRef.current !== frameMode || !mountedRef.current) return;
-        const raw = poses[0] ?? [];
+        if (looped) {
+          smoother.reset();
+          primaryPoseCenterRef.current = null;
+        }
+        const raw = selectPrimaryPose(poses, {
+          minVisibility: minVisRef.current,
+          previousCenter: primaryPoseCenterRef.current ?? undefined,
+        });
         const smoothed = smoother.update(raw, {
           enabled: kalmanEnabledRef.current,
           processNoiseQ: qRef.current,
           measurementNoiseR: rRef.current,
           minVisibility: minVisRef.current,
         });
+        primaryPoseCenterRef.current = computePoseAnchorCenter(smoothed.points, minVisRef.current);
         const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct, {
-          raw, timeMs: video.currentTime * 1000, minVisibility: minVisRef.current,
+          raw, timeMs, minVisibility: minVisRef.current, poseSwitched: smoothed.didReset,
         });
         setActionResult(result);
         setJitterPct(smoothed.jitterReductionPct);
@@ -437,6 +463,11 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
       } else {
         const { detections, inferenceMs } = await detectObjectsOnVideo(video, scoreRef.current);
         if (version !== loopVersion.current || !runningRef.current || modeRef.current !== frameMode || !mountedRef.current) return;
+        if (looped) {
+          // 视频循环回到开头时清空上一轮轨迹，防止跨轮次错乱尾迹与满屏保活红框
+          tracker.reset();
+          setFocusedTrackId(null);
+        }
         const live = filterDetections(detections);
         // 外观直方图基于未镜像帧与未镜像检测框，保证关联正确
         const rgba = workCtx.getImageData(0, 0, w, h).data;
@@ -479,20 +510,30 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   }, [processVideoFrame]);
 
   /** 从暂停态恢复：重新播放视频（保留 src）后重启推理循环 */
+  // 模型就绪和视频可解码是两个独立状态。只有自动播放策略拦截才保留手动继续入口。
+  const reportVideoFailure = useCallback((err?: unknown) => {
+    if (sourceRef.current === 'camera') return;
+    if (err instanceof DOMException && err.name === 'NotAllowedError') return;
+    pauseLoop();
+    setVideoError(sourceRef.current === 'upload'
+      ? '视频解码失败，请检查文件是否损坏，或重新选择浏览器支持的视频。'
+      : '样例视频加载失败，请重试或切换样例。');
+  }, [pauseLoop]);
+
   const resumeLoop = useCallback(async () => {
     const v = videoRef.current;
     if (!v || !v.src) return;
     const version = loopVersion.current;
     try {
       await v.play();
-    } catch {
-      // 播放仍被拦截时保持暂停态，等待用户再次点击
+    } catch (err) {
+      if (version === loopVersion.current && mountedRef.current) reportVideoFailure(err);
       return;
     }
     if (version !== loopVersion.current) return;
     lastVideoTimeRef.current = -1;
     startLoop();
-  }, [startLoop]);
+  }, [startLoop, reportVideoFailure]);
 
   // -------------------------------------------------------------------
   // 模型按需懒加载
@@ -543,14 +584,16 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
       if (targetMode === 'action') {
         const { poses, inferenceMs } = await detectPoseOnImage(img);
         if (!isCurrent()) return;
-        const raw = poses[0] ?? [];
+        const raw = selectPrimaryPose(poses, { minVisibility: minVisRef.current });
         const smoothed = smoother.update(raw, {
           enabled: kalmanEnabledRef.current,
           processNoiseQ: qRef.current,
           measurementNoiseR: rRef.current,
           minVisibility: minVisRef.current,
         });
-        const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct);
+        const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct, {
+          raw, timeMs: 0, minVisibility: minVisRef.current,
+        });
         setActionResult(result);
         setJitterPct(smoothed.jitterReductionPct);
         setRawJitterRms(smoothed.rawJitterRms);
@@ -574,6 +617,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
   // 输入源：样例视频 / 上传视频（自动启动）；摄像头需用户点击开启
   // -------------------------------------------------------------------
   useEffect(() => {
+    setVideoError('');
     if (source === 'camera') return;
     let cancelled = false;
 
@@ -608,13 +652,14 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
       video.loop = true;
       video.muted = true;
       video.playsInline = true;
+      const version = loopVersion.current;
       try {
         await video.play();
-      } catch {
-        // 自动播放被拦截：停在暂停态，等待用户点击「继续推理」
+      } catch (err) {
+        if (!cancelled && version === loopVersion.current) reportVideoFailure(err);
         return;
       }
-      if (cancelled || !mountedRef.current) return;
+      if (cancelled || !mountedRef.current || version !== loopVersion.current) return;
       lastVideoTimeRef.current = -1;
       setStageSize({ w: video.videoWidth || 640, h: video.videoHeight || 360 });
       startLoop();
@@ -629,7 +674,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
       stopPlayback();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, source, sampleId, upload]);
+  }, [mode, source, sampleId, upload, videoAttempt]);
 
   /** 静态图模式下关键参数变化时重新推理，保证画布与右侧面板即时联动 */
   useEffect(() => {
@@ -722,11 +767,14 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
     const c = stageCanvasRef.current;
     if (!c) return;
     const rect = c.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     const px = ((e.clientX - rect.left) / rect.width) * c.width;
     const py = ((e.clientY - rect.top) / rect.height) * c.height;
-    // 还原到未镜像坐标再与检测框比对（镜像仅在摄像头模式生效）
+    // 还原到未镜像坐标再与可见检测框比对（镜像仅在摄像头模式生效）
     const ux = isMirrored() ? c.width - px : px;
+    const allowTentative = source === 'upload' && uploadKind === 'image';
     for (const t of motResult.tracks) {
+      if (t.state === 'tentative' && !allowTentative) continue;
       const [x1, y1, x2, y2] = t.box;
       if (ux >= x1 && ux <= x2 && py >= y1 && py <= y2) {
         setFocusedTrackId((prev) => (prev === t.trackId ? null : t.trackId));
@@ -1038,7 +1086,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                     <Square className="h-3 w-3" /> 暂停推理
                   </button>
                 )}
-                {!running && (source === 'sample' || (source === 'upload' && uploadKind === 'video')) && loadState === 'ready' && (
+                {!running && !videoError && (source === 'sample' || (source === 'upload' && uploadKind === 'video')) && loadState === 'ready' && (
                   <button
                     type="button"
                     onClick={() => void resumeLoop()}
@@ -1053,6 +1101,11 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                 )}
               </div>
 
+              {videoError && <div role="alert" className="flex items-center gap-2 text-xs text-rose-700">
+                {videoError}
+                {source === 'sample' && <button type="button" className="cursor-pointer underline"
+                  onClick={() => setVideoAttempt(n => n + 1)}>重试视频</button>}
+              </div>}
               {imageUpload.error && <p role="alert" className="text-xs text-rose-700">{imageUpload.error}</p>}
               {cameraError && (
                 <div
@@ -1086,7 +1139,9 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                 captionRight={`${sourceLabel}${running ? ` · ${fps.toFixed(1)} FPS` : ''}`}
               >
                 {/* 视频元素仅作解码源，画面统一由舞台画布渲染 */}
-                <video ref={videoRef} playsInline muted className="hidden" />
+                <video ref={videoRef} playsInline muted className="hidden" onError={e => {
+                  if (e.currentTarget.error && e.currentTarget.hasAttribute('src')) reportVideoFailure();
+                }} />
                 <canvas
                   ref={stageCanvasRef}
                   aria-label={STAGE_CAPTIONS[mode][inspectStage]}
@@ -1119,7 +1174,11 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                           id: 'pose',
                           title: '② MediaPipe 33 点推理',
                           inputLabel: 'PoseLandmarker-Lite',
-                          outputLabel: actionResult ? '33 点归一化关键点' : '等待推理',
+                          outputLabel: !actionResult
+                            ? '等待推理'
+                            : actionResult.hasPose === false
+                              ? '未检出人体'
+                              : '33 点归一化关键点',
                           shapeBadge: `${inferMs.toFixed(0)} ms`,
                           latencyLabel: backend ?? undefined,
                         },
@@ -1135,16 +1194,20 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                           id: 'vote',
                           title: '④ 几何特征与滑窗投票',
                           inputLabel: '肘角/膝角/躯干尺度归一化',
-                          outputLabel: actionResult ? `肘 ${Math.round(actionResult.angles.leftElbowDeg)}°/${Math.round(actionResult.angles.rightElbowDeg)}°` : '--',
+                          outputLabel: actionResult && actionResult.hasPose !== false
+                            ? `肘 ${Math.round(actionResult.angles.leftElbowDeg)}°/${Math.round(actionResult.angles.rightElbowDeg)}°`
+                            : '--',
                           shapeBadge: '24 帧滑窗',
                         },
                         {
                           id: 'label',
                           title: '⑤ 动作标签与计数',
                           inputLabel: '12 帧加权投票',
-                          outputLabel: actionResult
-                            ? `${actionResult.labelCn} (${Math.round(actionResult.confidence * 100)}%)`
-                            : '--',
+                          outputLabel: !actionResult
+                            ? '--'
+                            : actionResult.hasPose === false
+                              ? actionResult.labelCn
+                              : `${actionResult.labelCn} (${Math.round(actionResult.confidence * 100)}%)`,
                           shapeBadge: actionResult ? `深蹲 ${actionResult.counters.squat}` : '--',
                         },
                       ]
@@ -1294,10 +1357,16 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                       type="button"
                       onClick={() => {
                         recognizer.resetCounters();
-                        // 暂停状态下也立即刷新右侧数值，无需等待下一帧
-                        setActionResult((prev) =>
-                          prev ? { ...prev, counters: { squat: 0, handsUp: 0, wave: 0 } } : prev,
-                        );
+                        const zero = { squat: 0, handsUp: 0, wave: 0 };
+                        // 暂停状态下同步刷新右侧数值与画布胶囊，无需等待下一帧
+                        setActionResult((prev) => (prev ? { ...prev, counters: zero } : prev));
+                        if (lastStageFrameRef.current?.mode === 'action') {
+                          lastStageFrameRef.current = {
+                            ...lastStageFrameRef.current,
+                            result: { ...lastStageFrameRef.current.result, counters: zero },
+                          };
+                          paintStageFrame();
+                        }
                       }}
                       className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold"
                       style={{
@@ -1465,9 +1534,34 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                       type="button"
                       onClick={() => {
                         tracker.reset();
-                        // 暂停状态下也立即清空面板，无需等待下一帧
+                        // 暂停状态下同步清空右侧面板与画布残留框，无需等待下一帧
                         setMotResult(null);
                         setFocusedTrackId(null);
+                        if (lastStageFrameRef.current?.mode === 'mot') {
+                          lastStageFrameRef.current = {
+                            ...lastStageFrameRef.current,
+                            detections: [],
+                            result: {
+                              tracks: [],
+                              confirmedTracks: [],
+                              lostTracks: [],
+                              predictedTracks: [],
+                              detections: [],
+                              association: {
+                                costMatrix: [],
+                                iouMatrix: [],
+                                appMatrix: [],
+                                matches: [],
+                                unmatchedTracks: [],
+                                unmatchedDetections: [],
+                                gatedPairs: [],
+                                lambda: iouWeight,
+                              },
+                              stats: { totalCreated: 0, confirmedCount: 0, lostCount: 0, matchedCount: 0 },
+                            },
+                          };
+                          paintStageFrame();
+                        }
                       }}
                       className="flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold"
                       style={{
@@ -1643,10 +1737,10 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       {[
-                        ['左肘角', actionResult?.angles.leftElbowDeg],
-                        ['右肘角', actionResult?.angles.rightElbowDeg],
-                        ['左膝角', actionResult?.angles.leftKneeDeg],
-                        ['右膝角', actionResult?.angles.rightKneeDeg],
+                        ['左肘角', actionResult?.hasPose === false ? undefined : actionResult?.angles.leftElbowDeg],
+                        ['右肘角', actionResult?.hasPose === false ? undefined : actionResult?.angles.rightElbowDeg],
+                        ['左膝角', actionResult?.hasPose === false ? undefined : actionResult?.angles.leftKneeDeg],
+                        ['右膝角', actionResult?.hasPose === false ? undefined : actionResult?.angles.rightKneeDeg],
                       ].map(([label, val]) => (
                         <div
                           key={label as string}
@@ -1785,9 +1879,11 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                     highlightLines={[1, 2]}
                     liveSubstitution={{
                       label: '当前帧实时角度代入',
-                      expression: `左肘 ${Math.round(actionResult?.angles.leftElbowDeg ?? 0)}° / 右肘 ${Math.round(actionResult?.angles.rightElbowDeg ?? 0)}° · 左膝 ${Math.round(actionResult?.angles.leftKneeDeg ?? 0)}° / 右膝 ${Math.round(actionResult?.angles.rightKneeDeg ?? 0)}°`,
+                      expression: actionResult && actionResult.hasPose !== false
+                        ? `左肘 ${Math.round(actionResult.angles.leftElbowDeg)}° / 右肘 ${Math.round(actionResult.angles.rightElbowDeg)}° · 左膝 ${Math.round(actionResult.angles.leftKneeDeg)}° / 右膝 ${Math.round(actionResult.angles.rightKneeDeg)}°`
+                        : '当前帧未检测到有效人体姿态',
                       result: `当前判定：${actionResult?.labelCn ?? '--'}`,
-                      verdict: actionResult ? `置信度 ${Math.round(actionResult.confidence * 100)}%` : undefined,
+                      verdict: actionResult && actionResult.hasPose !== false ? `置信度 ${Math.round(actionResult.confidence * 100)}%` : undefined,
                       verdictTone: 'neutral',
                     }}
                   />
@@ -1874,7 +1970,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                           <b>双臂平举 (T-Pose)</b>：双肘伸直 ≥145°、双腕与肩同高、展开超过 2.2×肩宽。
                         </li>
                         <li>
-                          <b>拉弓射箭</b>：一侧拉弦臂高位屈肘（≤115°）、另一侧持弓臂伸直前推（≥120°），形成不对称拉弓构型（可直接切换内置 archery.mp4 验证）。
+                          <b>拉弓射箭</b>　可切换到 archery.mp4，观察后半段的动作标签。视频中检测到两人时优先分析画面中央的人。侧身遮挡时，结合多帧肘部高度与手腕相对面部的位置判定。
                         </li>
                         <li>
                           <b>深蹲</b>：髋-膝-踝均完整入镜且平均膝角低于 128°，起立后自动 +1 计数。

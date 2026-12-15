@@ -775,7 +775,7 @@
   padding: 6px 14px;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1120px) {
   .ha-kg-canvas-wrap {
     display: flex;
     flex-direction: column;

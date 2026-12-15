@@ -8,6 +8,7 @@ import {
   deserializeGallery,
   persistGallery,
   loadPersistedGallery,
+  readGallerySnapshot,
   GALLERY_STORAGE_KEY,
   type GalleryIdentity,
   type DetectedFaceResult,
@@ -174,6 +175,29 @@ describe('faceSystemEngine 纯函数算法核单元测试', () => {
         ],
       });
       expect(deserializeGallery(bad)).toEqual([]);
+    });
+
+    it('不把非法特征强制转为数字，拒绝重复身份 ID 与远程缩略图', () => {
+      const identity = makeIdentity('a', '甲', [makeDescriptor(1)]);
+      const sample = identity.samples[0];
+      for (const invalid of [null, '1', '坏数据', false]) {
+        const raw = JSON.stringify({ identities: [{ ...identity, samples: [
+          { ...sample, descriptor: [invalid, ...sample.descriptor.slice(1)] },
+        ] }] });
+        expect(deserializeGallery(raw)).toEqual([]);
+      }
+      expect(deserializeGallery(serializeGallery([identity, identity]))).toEqual([]);
+      sample.thumbnailDataUrl = 'https://example.invalid/thumb.jpg';
+      expect(deserializeGallery(serializeGallery([identity]))[0].samples[0].thumbnailDataUrl).toBe('');
+      sample.thumbnailDataUrl = 'data:image/jpeg;base64,YWJj';
+      expect(deserializeGallery(serializeGallery([identity]))[0].samples[0].thumbnailDataUrl).toBe(sample.thumbnailDataUrl);
+    });
+
+    it('空底库与初次访问不同，超额写入返回失败', () => {
+      expect(readGallerySnapshot({ getItem: () => null } as unknown as Storage)).toEqual({ status: 'missing' });
+      expect(readGallerySnapshot({ getItem: () => serializeGallery([]) } as unknown as Storage)).toEqual({ status: 'saved', identities: [] });
+      expect(readGallerySnapshot({ getItem: () => { throw new Error('blocked'); } } as unknown as Storage)).toEqual({ status: 'unreadable' });
+      expect(persistGallery([], { setItem: () => { throw new Error('quota'); } } as unknown as Storage)).toBe(false);
     });
 
     it('persist/load 通过注入 storage 往返', () => {

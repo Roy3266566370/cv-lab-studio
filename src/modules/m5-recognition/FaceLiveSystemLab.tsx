@@ -25,7 +25,7 @@ import {
   loadFaceModels,
   reapplyThreshold,
   persistGallery,
-  loadPersistedGallery,
+  readGallerySnapshot,
   serializeGallery,
   deserializeGallery,
   nextSampleId,
@@ -181,8 +181,13 @@ export const FaceLiveSystemLab: React.FC = () => {
   const [modelAttempt, setModelAttempt] = useState(0);
 
   // ===== 底库状态 =====
-  const [gallery, setGallery] = useState<GalleryIdentity[]>([]);
-  const [presetNote, setPresetNote] = useState('');
+  const [initialGallery] = useState(() => readGallerySnapshot());
+  const [gallery, setGallery] = useState<GalleryIdentity[]>(initialGallery.status === 'saved' ? initialGallery.identities : []);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const galleryRevision = useRef(0);
+  const mounted = useRef(true);
+  const [presetNote, setPresetNote] = useState(initialGallery.status === 'unreadable'
+    ? '无法读取本地底库，已跳过自动初始化。请检查浏览器存储或导入备份。' : '');
 
   // ===== 输入与识别状态 =====
   const [inputMode, setInputMode] = useState<InputMode>('image');
@@ -239,11 +244,53 @@ export const FaceLiveSystemLab: React.FC = () => {
   const landmarkViewRef = useRef(landmarkView);
   landmarkViewRef.current = landmarkView;
 
+  // 只有最新操作能写入底库，离开页面后的异步推理结果直接丢弃。
+  const commitGallery = useCallback((next: GalleryIdentity[]) => {
+    if (!mounted.current) return;
+    galleryRevision.current++;
+    galleryRef.current = next;
+    setGallery(next);
+    setPresetNote('');
+    setSaveFailed(!persistGallery(next));
+  }, []);
+
+  const loadPreset = useCallback(async (initial: boolean) => {
+    const revision = ++galleryRevision.current;
+    if (!initial) setPresetNote('');
+    const report = initial ? setPresetNote : setRegMessage;
+    report('正在提取预设身份特征…');
+    try {
+      const img = await loadImageElement(PRESET_HOPKINS_URL);
+      if (!mounted.current || revision !== galleryRevision.current) return;
+      const { faces: detected } = await detectAndEmbedFaces(img, {
+        detector: 'ssd', minConfidence: 0.3, withCrop: true,
+      });
+      if (!mounted.current || revision !== galleryRevision.current) return;
+      if (!detected.length) {
+        report(initial ? '未检测到预设人脸，请手动注册。' : '未检测到预设人脸，原底库已保留。');
+        return;
+      }
+      const best = detected.reduce((a, b) =>
+        a.box.width * a.box.height >= b.box.width * b.box.height ? a : b);
+      commitGallery([{
+        id: 'preset-hopkins', name: 'Anthony Hopkins', isPreset: true,
+        samples: [{ id: nextSampleId(), descriptor: best.descriptor,
+          thumbnailDataUrl: best.cropDataUrl ?? '', createdAt: Date.now() }],
+      }]);
+      report(initial ? '已用真实推理预置底库身份 Anthony Hopkins（hopkins_ref.jpg）' : '预设底库已恢复');
+    } catch {
+      if (mounted.current && revision === galleryRevision.current) {
+        report(initial ? '预设底库初始化失败，请手动注册。' : '预设恢复失败，原底库已保留。');
+      }
+    }
+  }, [commitGallery]);
+
   // =====================================================================
   // 模型加载与预设底库冷启动
   // =====================================================================
   useEffect(() => {
     let current = true;
+    mounted.current = true;
     setLoadState('loading');
     setProgressPct(0);
     loadFaceModels((stage, pct) => {
@@ -251,64 +298,25 @@ export const FaceLiveSystemLab: React.FC = () => {
       setProgressStage(stage);
       setProgressPct(pct);
     })
-      .then(async ({ backend: be }) => {
+      .then(({ backend: be }) => {
         if (!current) return;
         setBackend(be);
         setLoadState('ready');
 
-        // 读取持久化底库；为空则用真实推理初始化 Hopkins 预设身份
-        const persisted = loadPersistedGallery();
-        if (persisted.length > 0) {
-          setGallery(persisted);
-          return;
-        }
-        try {
-          const img = await loadImageElement(PRESET_HOPKINS_URL);
-          const { faces: detFaces } = await detectAndEmbedFaces(img, {
-            detector: 'ssd',
-            minConfidence: 0.3,
-            withCrop: true,
-          });
-          if (!current) return;
-          if (detFaces.length > 0) {
-            const best = detFaces.reduce((a, b) =>
-              a.box.width * a.box.height >= b.box.width * b.box.height ? a : b,
-            );
-            const preset: GalleryIdentity = {
-              id: 'preset-hopkins',
-              name: 'Anthony Hopkins',
-              isPreset: true,
-              samples: [
-                {
-                  id: nextSampleId(),
-                  descriptor: best.descriptor,
-                  thumbnailDataUrl: best.cropDataUrl ?? '',
-                  createdAt: Date.now(),
-                },
-              ],
-            };
-            setGallery([preset]);
-            persistGallery([preset]);
-            setPresetNote('已用真实推理预置底库身份 Anthony Hopkins（hopkins_ref.jpg）');
-          } else {
-            setPresetNote('预设人脸检测失败，可手动上传照片注册底库');
-          }
-        } catch {
-          setPresetNote('预设底库初始化失败，可手动上传照片注册');
-        }
+        // 明确保存过空底库时不重新添加预设身份。
+        if (initialGallery.status === 'missing' && galleryRevision.current === 0) void loadPreset(true);
       })
       .catch((err) => {
         if (!current) return;
         setLoadState('error');
         setLoadError(err instanceof Error ? err.message : String(err));
       });
-    return () => { current = false; };
-  }, [modelAttempt]);
+    return () => {
+      current = false;
+      mounted.current = false;
+    };
+  }, [modelAttempt, initialGallery, loadPreset]);
 
-  // 底库变化自动持久化
-  useEffect(() => {
-    if (gallery.length > 0) persistGallery(gallery);
-  }, [gallery]);
 
   // =====================================================================
   // 图像识别：加载样图并运行真推理
@@ -494,13 +502,16 @@ export const FaceLiveSystemLab: React.FC = () => {
         return;
       }
       setRegBusy(true);
+      const revision = ++galleryRevision.current;
       setRegMessage('');
+      setPresetNote('');
       try {
         const { faces: detFaces } = await detectAndEmbedFaces(img as HTMLImageElement, {
           detector: 'ssd',
           minConfidence: 0.3,
           withCrop: true,
         });
+        if (revision !== galleryRevision.current) return;
         if (detFaces.length === 0) {
           setRegMessage('未检测到清晰人脸，请更换正脸照片');
           return;
@@ -510,27 +521,23 @@ export const FaceLiveSystemLab: React.FC = () => {
         );
         const note = detFaces.length > 1 ? `（检测到 ${detFaces.length} 张脸，已取最大人脸）` : '';
 
-        setGallery((prev) => {
-          const existing = prev.find((g) => g.name === name);
-          const sample = {
-            id: nextSampleId(),
-            descriptor: best.descriptor,
-            thumbnailDataUrl: best.cropDataUrl ?? '',
-            createdAt: Date.now(),
-          };
-          if (existing) {
-            return prev.map((g) => (g.id === existing.id ? { ...g, samples: [...g.samples, sample] } : g));
-          }
-          return [...prev, { id: `id-${Date.now().toString(36)}`, name, samples: [sample] }];
-        });
-        setRegMessage(`注册成功${note}：「${name}」${galleryRef.current.find((g) => g.name === name) ? '追加 1 张样本' : '新建身份'}，当前画布人脸已自动重新判定`);
+        const prev = galleryRef.current;
+        const existing = prev.find(g => g.name === name);
+        const sample = {
+          id: nextSampleId(), descriptor: best.descriptor,
+          thumbnailDataUrl: best.cropDataUrl ?? '', createdAt: Date.now(),
+        };
+        commitGallery(existing
+          ? prev.map(g => g.id === existing.id ? { ...g, samples: [...g.samples, sample] } : g)
+          : [...prev, { id: 'id-' + Date.now().toString(36), name, samples: [sample] }]);
+        setRegMessage('注册成功' + note + '「' + name + '」' + (existing ? '追加 1 张样本' : '新建身份'));
       } catch {
-        setRegMessage('注册推理失败，请重试');
+        if (revision === galleryRevision.current) setRegMessage('注册推理失败，请重试');
       } finally {
         setRegBusy(false);
       }
     },
-    [regName],
+    [regName, commitGallery],
   );
 
   const handleRegUpload = (file: File) => {
@@ -560,11 +567,8 @@ export const FaceLiveSystemLab: React.FC = () => {
   // 底库管理操作
   // =====================================================================
   const deleteIdentity = (id: string) => {
-    setGallery((prev) => {
-      const next = prev.filter((g) => g.id !== id);
-      persistGallery(next);
-      return next;
-    });
+    commitGallery(galleryRef.current.filter(g => g.id !== id));
+    setRegMessage('');
   };
 
   const exportGallery = () => {
@@ -576,59 +580,21 @@ export const FaceLiveSystemLab: React.FC = () => {
     URL.revokeObjectURL(a.href);
   };
 
-  const importGallery = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const parsed = deserializeGallery(typeof reader.result === 'string' ? reader.result : '');
-      if (parsed.length > 0) {
-        setGallery(parsed);
-        persistGallery(parsed);
-        setRegMessage(`成功导入 ${parsed.length} 个身份的底库`);
-      } else {
-        setRegMessage('导入失败：文件中没有可用的底库数据');
-      }
-    };
-    reader.readAsText(file);
-  };
-
-  const resetPresetGallery = () => {
+  const importGallery = async (file: File) => {
+    const revision = ++galleryRevision.current;
+    setPresetNote('');
     try {
-      localStorage.removeItem('cv_lab_face_gallery_v1');
+      const parsed = deserializeGallery(await file.text());
+      if (revision !== galleryRevision.current) return;
+      if (parsed.length === 0) {
+        setRegMessage('没有有效的底库数据，原底库已保留。');
+        return;
+      }
+      commitGallery(parsed);
+      setRegMessage('成功导入 ' + parsed.length + ' 个身份的底库');
     } catch {
-      /* ignore */
+      if (revision === galleryRevision.current) setRegMessage('读取文件失败，原底库已保留。');
     }
-    setGallery([]);
-    setRegMessage('底库已清空，正在重新初始化预设身份…');
-    loadImageElement(PRESET_HOPKINS_URL)
-      .then(async (img) => {
-        const { faces: detFaces } = await detectAndEmbedFaces(img, {
-          detector: 'ssd',
-          minConfidence: 0.3,
-          withCrop: true,
-        });
-        if (detFaces.length > 0) {
-          const best = detFaces.reduce((a, b) =>
-            a.box.width * a.box.height >= b.box.width * b.box.height ? a : b,
-          );
-          const preset: GalleryIdentity = {
-            id: 'preset-hopkins',
-            name: 'Anthony Hopkins',
-            isPreset: true,
-            samples: [
-              {
-                id: nextSampleId(),
-                descriptor: best.descriptor,
-                thumbnailDataUrl: best.cropDataUrl ?? '',
-                createdAt: Date.now(),
-              },
-            ],
-          };
-          setGallery([preset]);
-          persistGallery([preset]);
-          setRegMessage('预设底库已恢复');
-        }
-      })
-      .catch(() => setRegMessage('预设恢复失败，请手动注册'));
   };
 
   const selectedFace = useMemo(
@@ -758,6 +724,9 @@ export const FaceLiveSystemLab: React.FC = () => {
                 人脸底库（{gallery.length} 身份 · {totalSamples} 样本）
               </span>
             </div>
+            {saveFailed && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-rose-800">
+              本次修改仅在当前页面生效。浏览器未能保存底库，请在离开前导出备份。
+            </p>}
             {presetNote && (
               <div className="rounded-lg px-2 py-1 text-[10.5px]" style={{ background: 'rgba(6,182,212,0.08)', color: 'var(--text-secondary)' }}>
                 {presetNote}
@@ -874,7 +843,7 @@ export const FaceLiveSystemLab: React.FC = () => {
               <button type="button" onClick={() => importInputRef.current?.click()} className="flex flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg border px-1.5 py-1 text-[10.5px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
                 <Upload className="h-3 w-3" /> 导入
               </button>
-              <button type="button" onClick={resetPresetGallery} className="flex flex-1 cursor-pointer items-center justify-center rounded-lg border px-1.5 py-1 text-[10.5px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
+              <button type="button" disabled={loadState !== 'ready'} onClick={() => void loadPreset(false)} className="flex flex-1 cursor-pointer items-center justify-center rounded-lg border px-1.5 py-1 text-[10.5px]" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}>
                 恢复预设
               </button>
               <input

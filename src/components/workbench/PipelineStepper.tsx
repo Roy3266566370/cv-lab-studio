@@ -34,13 +34,14 @@ export const PipelineStepper: React.FC<PipelineStepperProps> = ({
   useEffect(() => {
     if (!enableKeyboard) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
+          target.closest?.('audio, video, [role="slider"], [role="textbox"]') ||
           target.isContentEditable)
       ) {
         return;

@@ -207,8 +207,14 @@ export class OnlineDeepSortTracker {
       feature: t.feature,
     }));
 
-    // ---- Step 2：为每个检测框提取外观特征 ----
-    const motDetections: MotDetection[] = detections.map((d) => {
+    // ---- Step 2：过滤退化检测框并提取外观特征 ----
+    const validDetections = detections.filter(
+      (d) =>
+        d.box.every((v) => Number.isFinite(v)) &&
+        d.box[2] - d.box[0] > 1e-3 &&
+        d.box[3] - d.box[1] > 1e-3,
+    );
+    const motDetections: MotDetection[] = validDetections.map((d) => {
       let feature = d.feature;
       if (!feature && frameRgba && width > 0 && height > 0) {
         feature = buildAppearanceDescriptor(frameRgba, width, height, d.box, APPEARANCE_BINS);
@@ -231,7 +237,7 @@ export class OnlineDeepSortTracker {
     for (const m of association.matches) {
       const track = trackById.get(m.trackId);
       const det = motDetections[m.detIdx];
-      const srcDet = detections[m.detIdx];
+      const srcDet = validDetections[m.detIdx];
       if (!track || !det || !srcDet) continue;
       matchedIds.add(track.trackId);
 
@@ -293,6 +299,18 @@ export class OnlineDeepSortTracker {
       // tentative 阶段即丢帧直接淘汰；超过 maxAge 也淘汰
       if (t.state === 'tentative' || t.missedFrames > opts.maxAge) continue;
 
+      // 若传入画幅尺寸且外推框已完全离开画布边界，提前淘汰不再保留画面外幽灵保活框
+      if (
+        width > 0 &&
+        height > 0 &&
+        (t.predictedBox[2] < 0 ||
+          t.predictedBox[0] > width ||
+          t.predictedBox[3] < 0 ||
+          t.predictedBox[1] > height)
+      ) {
+        continue;
+      }
+
       t.state = 'lost';
       // 继续以预测框外推，支持遮挡保活
       t.box = [...t.predictedBox] as MotBox;
@@ -306,7 +324,7 @@ export class OnlineDeepSortTracker {
     // ---- Step 6：未匹配检测诞生新 tentative Track ----
     for (const detIdx of association.unmatchedDetections) {
       const det = motDetections[detIdx];
-      const srcDet = detections[detIdx];
+      const srcDet = validDetections[detIdx];
       if (!det || !srcDet) continue;
       const [cx, cy] = boxCenter(det.box);
       const w = Math.max(1e-3, det.box[2] - det.box[0]);

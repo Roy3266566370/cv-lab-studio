@@ -1,5 +1,5 @@
 import {
-  IsoBarChart, IsoCluster, IsoConvFrustum, IsoCube, IsoSheet, isoVisual,
+  IsoBarChart, IsoCluster, IsoConvFrustum, IsoCube, IsoMatrixGrid, IsoSheet, IsoStack, isoVisual,
 } from '../../components/workbench/isoPrimitives';
 
 const indigo = '#4F46E5';
@@ -350,4 +350,58 @@ export const resnetVisuals = {
   ),
   sm: isoVisual(<TopFive />, '将 100 个类别的 logits 转为概率'),
   out: isoVisual(<TopFive sorted />, '按概率排序输出前五个类别'),
+};
+
+export const alexnetVisuals = {
+  stem: isoVisual(<IsoConvFrustum color={indigo} label="11×11 · S4" />, '大核按步长四采样输入'),
+  pool: isoVisual(<IsoStack layers={5} pyramid color={cyan} label="MaxPool" />, '五层卷积之间插入最大池化'),
+  relu: isoVisual(<>
+    <IsoSheet x={46} y={19} w={124} h={49} stroke={indigo} fill={indigo} />
+    <path d="M108 11V68 M45 51L174 40" stroke={slate} />
+    <path d="M50 50L108 45L158 13" stroke={emerald} fill="none" strokeWidth="3" />
+    <Note x={143} y={60} color={emerald}>ReLU</Note>
+  </>, '左侧置零，右侧保持线性'),
+  grad: isoVisual(<IsoBarChart values={[1, 0.25, 0.0625, 0.015625]} color={amber} label="σ′" />, '零点处逐层乘以四分之一'),
+  drop: isoVisual(<>
+    <IsoSheet x={48} y={21} w={120} h={46} fill={indigo} stroke={indigo} grid={false} />
+    {Array.from({ length: 18 }, (_, i) => {
+      const off = [0, 3, 5, 7, 8, 12, 16].includes(i);
+      return <g key={i} transform={`translate(${58 + i % 6 * 20} ${29 + Math.floor(i / 6) * 15 - i % 6 * 2})`}>
+        <circle r="5" fill={off ? 'white' : indigo} />
+        {off && <path d="M-3 -3L3 3M-3 3L3 -3" stroke="#E11D48" strokeWidth="1.6" />}
+      </g>;
+    })}
+  </>, '掩码将部分激活置零'),
+  fc: isoVisual(<IsoCube color={amber} depth={42} label="FC6" />, '将全部空间位置连接到隐藏层'),
+};
+
+export const vggVisuals = {
+  kernel: isoVisual(<IsoMatrixGrid size={3} mode="kernel" label="3×3" />, '中心像素的邻域'),
+  field: isoVisual(<IsoStack layers={4} pyramid color={indigo} label="RF" />, '逐层回推，覆盖范围扩张'),
+  single: isoVisual(<IsoMatrixGrid size={7} color={amber} label="7×7" />, '大核一次覆盖相同范围'),
+  stack: isoVisual(<IsoStack layers={3} color={emerald} label="3 × ReLU" />, '每一层后都能加入非线性'),
+  blocks: isoVisual(<IsoStack layers={5} color={cyan} pyramid label="B1 → B5" />, '每块末尾的池化将宽高减半'),
+  head: isoVisual(<IsoConvFrustum color={amber} label="FC × 3" />, '展平后接三个全连接层'),
+};
+
+function FourPaths({ concat = false }: { concat?: boolean }) {
+  return <>
+    {[cyan, indigo, emerald, amber].map((color, i) => {
+      const x = concat ? 64 + i * 14 : 20 + i * 47;
+      return <g key={color}>
+        <IsoSheet x={x} y={concat ? 38 - i * 6 : 24} w={concat ? 52 : 35} h={31} fill={color} stroke={color} />
+        {!concat && <Note x={x + 18} y={69} color={color}>{['1×1', '3×3', '5×5', 'Pool'][i]}</Note>}
+      </g>;
+    })}
+    {concat && <Note x={113} y={77}>Concat</Note>}
+  </>;
+}
+
+export const googlenetVisuals = {
+  split: isoVisual(<FourPaths />, '同一输入分送四路'),
+  concat: isoVisual(<FourPaths concat />, '保留空间位置，拼接不同通道'),
+  naive: isoVisual(<IsoCube depth={44} color={amber} label="C in" />, '大核直接读取全部通道'),
+  reduce: isoVisual(<IsoConvFrustum color={emerald} label="1×1" />, '逐像素混合并压缩通道'),
+  gap: isoVisual(<IsoMatrixGrid size={7} color={cyan} label="Mean" />, '每张特征图取一个均值'),
+  classifier: isoVisual(<IsoCube depth={12} color={indigo} label="FC" />, '一个线性层给出类别得分'),
 };

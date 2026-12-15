@@ -370,6 +370,36 @@ const nms = isoVisual(<IsoBoxStage color={green} mode="nms" label="IoU > τ" />)
 const confident = isoVisual(<ScoreGate label="Score ≥ τ" />);
 const lowScore = isoVisual(<ScoreGate label="Score < τ" rejected />);
 
+export const YOLO2_VISUALS = {
+  scale: isoVisual(<IsoStack layers={5} pyramid color={amber} />),
+  darknet: isoVisual(<>
+    {[32, 68, 104, 140, 176].map((x, i) =>
+      <IsoSheet key={x} x={x - 12} y={16 + i * 4} w={26} h={52 - i * 8}
+        fill={i % 2 ? teal : amber} stroke={i % 2 ? teal : amber} />)}
+  </>),
+  reorg: isoVisual(<>
+    <IsoSheet x={32} y={20} w={50} h={48} fill={teal} stroke={teal} grid={false} />
+    <path d="M32 44l50 -10M57 15v48M91 39h23l-6 -5m6 5l-6 5" stroke={teal} fill="none" strokeWidth={2} />
+    {[amber, green, blue, violet].map((color, i) =>
+      <IsoSheet key={color} x={126 + i * 12} y={25 + i * 4} w={29} h={30} fill={color} stroke={color} />)}
+  </>),
+  cluster: isoVisual(<>
+    <IsoSheet x={44} y={17} w={128} h={52} fill={amber} stroke={amber} />
+    {[[14, 12], [28, 21], [21, 43], [63, 26], [84, 49]].map(([w, h], i) =>
+      <rect key={w} x={108 - w / 2} y={38 - h / 2} width={w} height={h}
+        stroke={[green, blue, violet, teal, amber][i]} strokeWidth={1.6} fill="none" />)}
+  </>),
+  tensor: isoVisual(<IsoCube depth={44} color={amber} />),
+  decode: isoVisual(<>
+    <IsoSheet x={42} y={21} w={132} h={48} fill={teal} stroke={teal} />
+    <rect x={78} y={19} width={60} height={40} fill={green} fillOpacity=".12" stroke={green} strokeWidth={2} />
+    <rect x={127} y={12} width={60} height={40} fill="none" stroke="#E11D48" strokeDasharray="4 2" strokeWidth={2} />
+    <circle cx={108} cy={39} r={4} fill={green} /><circle cx={157} cy={32} r={4} fill="#E11D48" />
+  </>),
+  nms: isoVisual(<IsoBoxStage mode="nms" color={amber} />),
+  voc: isoVisual(<IsoBarChart color={amber} values={[3.4, 5.8, 9.5, 9.2, 9.6, 14.4, 15.4, 16.8, 18.6]} />),
+};
+
 export const YOLO3_VISUALS = {
   in: isoVisual(<DetectionPlane label="H × W × 3"><Road /></DetectionPlane>),
   lb: isoVisual(

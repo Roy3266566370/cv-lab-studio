@@ -26,8 +26,11 @@ const NODES: AtlasNode[] = [
   { id: 'sift', label: 'SIFT 特征', group: 'ch2-basics', to: chapterPath('ch2-basics', 'sift-dog'), x: 0.23, y: 0.42, r: 11, badge: 'CH2', desc: '在 DoG 尺度空间检测关键点并构建 128 维梯度方向直方图描述子。', formula: 'D(x,y,σ) = G(x,y,kσ) − G(x,y,σ)' },
   { id: 'ransac', label: 'RANSAC 拼接', group: 'ch2-basics', to: chapterPath('ch2-basics', 'sift-stitch'), x: 0.41, y: 0.27, r: 10, badge: 'CH2', desc: '随机采样一致估计单应矩阵 H，剔除误匹配外点实现无缝全景拼接。', formula: 'p′ ~ H·p , inlier: ‖p′ − Hp‖ < ε' },
   { id: 'bovw', label: 'BoVW 词袋', group: 'ch3-classification', to: chapterPath('ch3-classification', 'bovw-svm'), x: 0.41, y: 0.46, r: 10, badge: 'CH3', desc: '通过 K-Means 聚类局部特征形成视觉词典，统计图像直方图完成分类。', formula: 'hist(I) = TF-IDF(assign(SIFT, C_k))' },
-  { id: 'lenet', label: 'LeNet-5 CNN', group: 'ch3-classification', to: chapterPath('ch3-classification', 'lenet-studio'), x: 0.41, y: 0.12, r: 12, badge: 'CH3 · L2 实时推理', desc: '经典卷积神经网络，通过多层卷积-池化自动学习层次化空间特征。', formula: 'Conv → ReLU → Pool → FC → Softmax' },
-  { id: 'resnet', label: 'ResNet 残差', group: 'ch3-classification', to: chapterPath('ch3-classification', 'resnet-cifar'), x: 0.6, y: 0.12, r: 11, badge: 'CH3', desc: '引入跨层恒等跳跃连接，解决深层网络梯度消失与退化难题。', formula: 'y = F(x, {W_i}) + x' },
+  { id: 'lenet', label: 'LeNet-5', group: 'ch3-classification', to: chapterPath('ch3-classification', 'lenet-studio'), x: 0.315, y: 0.105, r: 12, badge: 'CH3 · L2 实时推理', desc: '经典卷积神经网络，通过多层卷积-池化自动学习层次化空间特征。', formula: 'Conv → ReLU → Pool → FC → Softmax' },
+  { id: 'alexnet', label: 'AlexNet', group: 'ch3-classification', to: chapterPath('ch3-classification', 'alexnet-cnn'), x: 0.412, y: 0.075, r: 10, badge: 'CH3 · L1', desc: '比较不同激活函数的梯度，观察训练时的随机失活。', formula: 'ReLU(z) = max(0, z)' },
+  { id: 'vgg', label: 'VGG', group: 'ch3-classification', to: chapterPath('ch3-classification', 'vgg-stack'), x: 0.50, y: 0.06, r: 10, badge: 'CH3 · L1', desc: '逐层追踪小核堆叠的感受野，比较参数开销。', formula: 'RF = 2n + 1' },
+  { id: 'googlenet', label: 'GoogLeNet', group: 'ch3-classification', to: chapterPath('ch3-classification', 'googlenet-inception'), x: 0.59, y: 0.08, r: 10, badge: 'CH3 · L1', desc: '四路特征沿通道拼接，用 1×1 卷积降低计算量。', formula: 'C_out = C₁ + C₃ + C₅ + C_pool' },
+  { id: 'resnet', label: 'ResNet-18', group: 'ch3-classification', to: chapterPath('ch3-classification', 'resnet-cifar'), x: 0.69, y: 0.15, r: 11, badge: 'CH3', desc: '引入跨层恒等跳跃连接，解决深层网络梯度消失与退化难题。', formula: 'y = F(x, {W_i}) + x' },
   { id: 'canny', label: 'Canny 边缘检测', group: 'ch4-segmentation', to: chapterPath('ch4-segmentation', 'canny-edge'), x: 0.24, y: 0.72, r: 10, badge: 'CH4', desc: '用非极大值抑制细化梯度边缘，再通过双阈值滞后连接保留连续轮廓。', formula: '|∇I| = √(Iₓ² + Iᵧ²)' },
   { id: 'meanshift', label: 'Mean Shift 漂移', group: 'ch4-segmentation', to: chapterPath('ch4-segmentation', 'mean-shift'), x: 0.1, y: 0.88, r: 10, badge: 'CH4', desc: '沿核密度梯度方向反复漂移均值中心，收敛到密度峰后完成聚类式区域分割。', formula: 'm(x) = Σ xᵢ·K((x−xᵢ)/h) / Σ K((x−xᵢ)/h)' },
   { id: 'slic', label: 'SLIC 超像素', group: 'ch4-segmentation', to: chapterPath('ch4-segmentation', 'slic-superpixel'), x: 0.44, y: 0.62, r: 10, badge: 'CH4', desc: '在五维颜色-空间距离上对局部种子迭代聚类，得到紧贴物体边界的超像素块。', formula: 'd = √(d_c² + (m/S)²·d_s²)' },
@@ -35,26 +38,34 @@ const NODES: AtlasNode[] = [
   { id: 'viola', label: 'Viola–Jones 级联', group: 'ch5-detection', to: chapterPath('ch5-detection', 'viola-jones'), x: 0.78, y: 0.12, r: 10, badge: 'CH5', desc: '积分图 O(1) 求 Haar 特征，再用 AdaBoost 级联逐级淘汰背景窗口，实现实时人脸检测。', formula: 'H(x) = Σ α_t·h_t(x) − C' },
   { id: 'rcnn', label: 'Faster R-CNN', group: 'ch5-detection', to: chapterPath('ch5-detection', 'faster-rcnn'), x: 0.6, y: 0.56, r: 11, badge: 'CH5', desc: 'RPN 区域建议网络 + RoI Pooling 两阶段精准检测与边界框回归。', formula: 'L = L_cls + λ·L_reg(t_i, t_i*)' },
   { id: 'mask', label: 'Mask R-CNN', group: 'ch5-detection', to: chapterPath('ch5-detection', 'mask-rcnn'), x: 0.88, y: 0.42, r: 11, badge: 'CH5', desc: '在 Faster R-CNN 基础上并联 RoI Align 与掩码分支，同时完成检测、分类与像素级实例分割。', formula: 'L = L_cls + L_box + L_mask' },
+  { id: 'yolov2', label: 'YOLOv2', group: 'ch5-detection', to: chapterPath('ch5-detection', 'yolov2-anchor'), x: 0.90, y: 0.20, r: 11, badge: 'CH5', desc: 'Darknet-19 提取特征，按宽高聚类得到先验框，Sigmoid 将预测中心约束在责任格内。', formula: 'd = 1 − IoU(box, centroid)' },
   { id: 'yolo', label: 'YOLOv3 检测', group: 'ch5-detection', to: chapterPath('ch5-detection', 'yolov3-nms'), x: 0.78, y: 0.32, r: 12, badge: 'CH5', desc: '在多尺度特征图上输出候选框，再使用非极大值抑制去除重复检测。', formula: 'Conf = P(Obj)·IoU(pred, gt)' },
+  { id: 'lbp', label: 'LBP 人脸', group: 'ch6-recognition', to: chapterPath('ch6-recognition', 'lbp-face'), x: 0.69, y: 0.43, r: 10, badge: 'CH6', desc: '比较中心像素和八邻域，拼接局部纹理直方图，再计算卡方距离。', formula: '8 × 8 × 59 = 3776' },
   { id: 'face', label: '人脸特征嵌入', group: 'ch6-recognition', to: chapterPath('ch6-recognition', 'facenet-embed'), x: 0.78, y: 0.56, r: 12, badge: 'CH6', desc: '对齐关键点后将人脸映射至 128 维超球面嵌入空间，用欧氏距离判别身份。', formula: 'sim(u, v) = (u·v) / (‖u‖·‖v‖)' },
+  { id: 'arcface', label: 'ArcFace', group: 'ch6-recognition', to: chapterPath('ch6-recognition', 'arcface-margin'), x: 0.86, y: 0.68, r: 11, badge: 'CH6', desc: '在单位超球面上增加真实类夹角，促使同类样本靠拢。', formula: 's · cos(θ + m)' },
   { id: 'kalman', label: '卡尔曼滤波', group: 'ch7-tracking', to: chapterPath('ch7-tracking', 'kalman-filter'), x: 0.41, y: 0.8, r: 11, badge: 'CH7', desc: '基于常速度状态空间模型的预测-更新递归估计，显著抑制观测噪声与遮挡抖动。', formula: 'x̂_k = x̂_k⁻ + K_k(z_k − H·x̂_k⁻)' },
   { id: 'flow', label: 'Lucas–Kanade 光流', group: 'ch7-tracking', to: chapterPath('ch7-tracking', 'lk-optical-flow'), x: 0.6, y: 0.8, r: 10, badge: 'CH7', desc: '利用亮度恒定假设求解相邻视频帧中的局部运动。', formula: 'I_x·u + I_y·v + I_t = 0' },
   { id: 'pose', label: '33 点骨骼动作', group: 'ch8-action', to: chapterPath('ch8-action', 'live-action'), x: 0.78, y: 0.8, r: 12, badge: 'CH8 · 动作识别专题', desc: 'MediaPipe 实时提取 33 个关节点，结合在线卡尔曼去抖与几何角度识别 7 类动作。', formula: 'θ = arccos((u·v)/(‖u‖‖v‖))' },
   { id: 'deepsort', label: 'DeepSORT 跟踪', group: 'ch7-tracking', to: chapterPath('ch7-tracking', 'deepsort-mot'), x: 0.92, y: 0.56, r: 13, badge: 'CH7', desc: '联合运动 IoU 与外观余弦代价，通过匈牙利算法实现多目标跨遮挡稳健跟踪。', formula: 'C_ij = λ(1−IoU) + (1−λ)·d_cos' },
   { id: 'i3d', label: 'I3D 时空卷积', group: 'ch8-action', to: chapterPath('ch8-action', 'i3d-action'), x: 0.92, y: 0.8, r: 10, badge: 'CH8 · 动作识别专题', desc: '沿时间维扩展卷积核，提取连续视频帧中的时空特征。', formula: 'W₃D[:, :, t] = W₂D / T' },
+  { id: 'unet', label: 'U-Net', group: 'ch4-segmentation', to: chapterPath('ch4-segmentation', 'unet-skip'), x: 0.52, y: 0.465, r: 10, badge: 'CH4', desc: '对齐同级特征后沿通道维拼接，用 Dice 衡量小目标重叠。', formula: 'Dice = 2TP / (2TP + FP + FN)' },
+  { id: 'deeplab', label: 'DeepLab', group: 'ch4-segmentation', to: chapterPath('ch4-segmentation', 'deeplab-aspp'), x: 0.535, y: 0.205, r: 10, badge: 'CH4', desc: '通过空洞卷积扩大感受野，用 ASPP 汇集多个尺度的上下文。', formula: 'k_eff = k + (k−1)(r−1)' },
 ];
 
 const EDGES: Array<[string, string]> = [
+  ['fcn', 'unet'], ['fcn', 'deeplab'], ['resnet', 'deeplab'],
   ['img', 'conv'], ['img', 'sift'], ['img', 'canny'], ['img', 'kalman'], ['img', 'hog'],
   ['hog', 'sift'],
   ['conv', 'lenet'], ['conv', 'canny'], ['conv', 'fcn'],
   ['sift', 'ransac'], ['sift', 'bovw'],
-  ['lenet', 'resnet'], ['lenet', 'fcn'], ['lenet', 'rcnn'],
+  ['lenet', 'alexnet'], ['alexnet', 'vgg'], ['vgg', 'googlenet'], ['googlenet', 'resnet'],
+  ['lenet', 'fcn'], ['lenet', 'rcnn'],
   ['resnet', 'yolo'], ['resnet', 'face'], ['resnet', 'fcn'],
   ['canny', 'fcn'], ['canny', 'meanshift'], ['canny', 'slic'],
   ['meanshift', 'slic'], ['slic', 'fcn'],
-  ['viola', 'yolo'],
-  ['rcnn', 'yolo'], ['rcnn', 'face'], ['rcnn', 'mask'],
+  ['viola', 'yolov2'], ['rcnn', 'yolov2'], ['yolov2', 'yolo'],
+  ['rcnn', 'face'], ['rcnn', 'mask'],
+  ['conv', 'lbp'], ['hog', 'lbp'], ['lbp', 'face'], ['face', 'arcface'],
   ['yolo', 'deepsort'], ['face', 'deepsort'],
   ['kalman', 'flow'], ['kalman', 'pose'], ['kalman', 'deepsort'], ['flow', 'pose'],
   ['flow', 'i3d'], ['pose', 'i3d'],
@@ -255,33 +266,35 @@ export const KnowledgeAtlas: React.FC = React.memo(() => {
       </div>
 
       <div className="ha-kg-canvas-wrap">
-        <div className="ha-kg-stage">
-          <canvas
-            ref={canvasRef}
-            className="ha-kg-canvas"
-            onMouseMove={(event) => {
-              const node = nodeAt(event);
-              highlight(node);
-              event.currentTarget.style.cursor = node ? 'pointer' : 'crosshair';
-            }}
-            onMouseLeave={() => highlight(null)}
-            onClick={(event) => {
-              const node = nodeAt(event);
-              if (node) navigate(node.to);
-            }}
-            aria-hidden="true"
-          />
-          {NODES.map((node) => (
-            <Link
-              key={node.id}
-              to={node.to}
-              aria-label={`星图 · ${node.label}`}
-              className="ha-kg-node"
-              style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }}
-              onFocus={() => highlight(node)}
-              onBlur={() => highlight(null)}
+        <div className="overflow-x-auto">
+          <div className="ha-kg-stage min-w-[860px]">
+            <canvas
+              ref={canvasRef}
+              className="ha-kg-canvas"
+              onMouseMove={(event) => {
+                const node = nodeAt(event);
+                highlight(node);
+                event.currentTarget.style.cursor = node ? 'pointer' : 'crosshair';
+              }}
+              onMouseLeave={() => highlight(null)}
+              onClick={(event) => {
+                const node = nodeAt(event);
+                if (node) navigate(node.to);
+              }}
+              aria-hidden="true"
             />
-          ))}
+            {NODES.map((node) => (
+              <Link
+                key={node.id}
+                to={node.to}
+                aria-label={`星图 · ${node.label}`}
+                className="ha-kg-node"
+                style={{ left: `${node.x * 100}%`, top: `${node.y * 100}%` }}
+                onFocus={() => highlight(node)}
+                onBlur={() => highlight(null)}
+              />
+            ))}
+          </div>
         </div>
 
         <div className="ha-kg-legend mono">

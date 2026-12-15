@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Info, Pause, Sparkles } from 'lucide-react';
+import { Info } from 'lucide-react';
 import type { EngineTier, PipelineStep } from '../../core/types';
 import { PipelineStepper } from './PipelineStepper';
 
@@ -39,7 +39,7 @@ export interface AlgorithmWorkbenchProps {
   flowchartSlot?: React.ReactNode;
   /** 默认激活的右侧 Tab */
   defaultInspectorTab?: InspectorTabKey;
-  /** 开启宏观自动导览：顶栏出现「自动导览」按钮，跨步骤顺序推进并展示导览字幕 */
+  /** @deprecated 仅兼容已有实验传参，不再触发任何行为。 */
   enableMacroTour?: boolean;
 }
 
@@ -89,42 +89,9 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
   stageFooterSlot,
   flowchartSlot,
   defaultInspectorTab = 'analysis',
-  enableMacroTour = false,
 }) => {
   const activeStep = steps[currentStep] ?? steps[0];
   const [subtitleOpen, setSubtitleOpen] = useState(false);
-
-  // 宏观自动导览：顶部工具栏负责「跨步骤」，与单步内部的微观子步回放相互独立
-  const [tourPlaying, setTourPlaying] = useState(false);
-  useEffect(() => {
-    if (!tourPlaying) return;
-    const interval = 2600 / Math.max(0.25, speed ?? 1);
-    const id = window.setInterval(() => {
-      // 到达末步后停止导览，避免循环播放造成误解
-      if (currentStep >= steps.length - 1) {
-        setTourPlaying(false);
-        return;
-      }
-      onStepChange(currentStep + 1);
-    }, interval);
-    return () => window.clearInterval(id);
-  }, [tourPlaying, currentStep, steps.length, speed, onStepChange]);
-
-  // 用户手动切步或暂停时结束导览，避免两套播放语义打架
-  const handleStepClick = (idx: number) => {
-    setTourPlaying(false);
-    onStepChange(idx);
-  };
-  const handleToggleTour = () => {
-    if (!tourPlaying) {
-      if (currentStep >= steps.length - 1) {
-        onStepChange(0);
-      }
-      // 启动宏观导览前先暂停单步内部动画，避免两个定时器同时推进
-      if (isPlaying) onTogglePlay?.();
-    }
-    setTourPlaying((v) => !v);
-  };
 
   const hasTabbedInspector =
     controlsSlot !== undefined ||
@@ -160,7 +127,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
     <div className="space-y-3">
       {resourceNotice}
       {/* 紧凑单行工具条：标题 + 引擎徽章 + 说明气泡 + toolbarExtra */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <div className="relative flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>
             {title}
@@ -176,7 +143,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
             {ENGINE_SHORT[engine]}
           </span>
           {subtitle && (
-            <div className="group relative flex items-center">
+            <div className="group flex items-center lg:relative">
               <button
                 type="button"
                 aria-label="查看实验说明"
@@ -188,7 +155,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
                 <Info className="h-3 w-3" />
               </button>
               <div
-                className={`pointer-events-none absolute top-full left-0 z-30 mt-1.5 w-72 rounded-lg border px-3 py-2 text-[12px] leading-relaxed opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 ${
+                className={`pointer-events-none absolute top-full left-0 z-30 mt-1.5 w-72 max-lg:max-w-full rounded-lg border px-3 py-2 text-[12px] leading-relaxed opacity-0 shadow-lg backdrop-blur-md transition-opacity duration-150 group-hover:opacity-100 ${
                   subtitleOpen ? 'opacity-100' : ''
                 }`}
                 style={{
@@ -205,23 +172,6 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {toolbarExtra}
-          {enableMacroTour && (
-            <button
-              type="button"
-              onClick={handleToggleTour}
-              aria-pressed={tourPlaying}
-              title="跨步骤宏观自动导览（与单步微观子步回放互不影响）"
-              className="flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-all"
-              style={
-                tourPlaying
-                  ? { borderColor: 'var(--accent-secondary)', background: 'var(--accent-secondary-soft)', color: 'var(--accent-secondary)' }
-                  : { borderColor: 'var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-secondary)' }
-              }
-            >
-              {tourPlaying ? <Pause className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-              {tourPlaying ? '导览中' : '自动导览'}
-            </button>
-          )}
         </div>
       </div>
 
@@ -234,7 +184,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
         <PipelineStepper
           steps={steps}
           currentStep={currentStep}
-          onStepChange={handleStepClick}
+          onStepChange={onStepChange}
           isPlaying={isPlaying}
           onTogglePlay={onTogglePlay}
           speed={speed}
@@ -274,7 +224,7 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
               style={{ color: 'var(--text-muted)' }}
               title="键盘快捷键"
             >
-              ←/→ 切步骤 · Space 播放
+              ←/→ 切步骤{onTogglePlay && ' · Space 播放'}
             </span>
           </div>
         )}
@@ -286,26 +236,6 @@ export const AlgorithmWorkbench: React.FC<AlgorithmWorkbenchProps> = ({
             style={{ borderColor: 'var(--border-subtle)' }}
           >
             <div className="space-y-2.5">
-              {enableMacroTour && tourPlaying && activeStep && (
-                <div
-                  className="flex items-start gap-2 rounded-lg border px-3 py-1.5 text-[12px] leading-relaxed"
-                  style={{
-                    background: 'rgba(6, 182, 212, 0.09)',
-                    borderColor: 'rgba(6, 182, 212, 0.28)',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <span
-                    className="mono mt-0.5 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold"
-                    style={{ background: 'var(--accent-secondary)', color: '#fff' }}
-                  >
-                    导览 {currentStep + 1}/{steps.length}
-                  </span>
-                  <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
-                    {activeStep.takeaway ?? activeStep.summary}
-                  </span>
-                </div>
-              )}
               {stageSlot}
               {stageFooterSlot}
             </div>

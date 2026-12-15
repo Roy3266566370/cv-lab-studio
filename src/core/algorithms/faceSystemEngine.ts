@@ -167,18 +167,18 @@ export function serializeGallery(gallery: GalleryIdentity[]): string {
   return JSON.stringify({ version: 1, identities: gallery });
 }
 
-/** 非法 JSON / 结构损坏时安全返回空数组而不崩溃 */
-export function deserializeGallery(raw: string | null): GalleryIdentity[] {
-  if (!raw) return [];
+/** 区分尚未建库与用户主动删除全部身份。只接受本地图片和数值型特征。 */
+function parseGallery(raw: string | null): GalleryIdentity[] | null {
+  if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as { identities?: GalleryIdentity[] };
-    if (!parsed || !Array.isArray(parsed.identities)) return [];
-    return parsed.identities
+    if (!parsed || !Array.isArray(parsed.identities)) return null;
+    const valid = parsed.identities
       .filter(
         (it) =>
           it &&
-          typeof it.id === 'string' &&
-          typeof it.name === 'string' &&
+          typeof it.id === 'string' && it.id.trim() &&
+          typeof it.name === 'string' && it.name.trim() &&
           Array.isArray(it.samples),
       )
       .map((it) => ({
@@ -186,18 +186,27 @@ export function deserializeGallery(raw: string | null): GalleryIdentity[] {
         name: it.name,
         isPreset: it.isPreset === true,
         samples: it.samples
-          .filter((s) => s && Array.isArray(s.descriptor) && s.descriptor.length === 128)
+          .filter((s) => s && Array.isArray(s.descriptor) && s.descriptor.length === 128 &&
+            s.descriptor.every(Number.isFinite))
           .map((s) => ({
             id: String(s.id),
-            descriptor: s.descriptor.map((v) => Number(v)),
-            thumbnailDataUrl: typeof s.thumbnailDataUrl === 'string' ? s.thumbnailDataUrl : '',
-            createdAt: Number(s.createdAt) || 0,
+            descriptor: s.descriptor,
+            thumbnailDataUrl: typeof s.thumbnailDataUrl === 'string' &&
+              /^data:image\/(?:jpeg|png|webp|gif|bmp|avif);base64,[a-z0-9+/]+=*$/i.test(s.thumbnailDataUrl)
+              ? s.thumbnailDataUrl : '',
+            createdAt: Number.isFinite(s.createdAt) ? s.createdAt : 0,
           })),
       }))
       .filter((it) => it.samples.length > 0);
+    if (new Set(valid.map(it => it.id)).size !== valid.length) return null;
+    return parsed.identities.length && !valid.length ? null : valid;
   } catch {
-    return [];
+    return null;
   }
+}
+
+export function deserializeGallery(raw: string | null): GalleryIdentity[] {
+  return parseGallery(raw) ?? [];
 }
 
 export function persistGallery(gallery: GalleryIdentity[], storage?: Storage): boolean {
@@ -212,14 +221,26 @@ export function persistGallery(gallery: GalleryIdentity[], storage?: Storage): b
   }
 }
 
-export function loadPersistedGallery(storage?: Storage): GalleryIdentity[] {
+type GallerySnapshot =
+  | { status: 'missing' | 'unreadable' }
+  | { status: 'saved'; identities: GalleryIdentity[] };
+
+export function readGallerySnapshot(storage?: Storage): GallerySnapshot {
   try {
     const target = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
-    if (!target) return [];
-    return deserializeGallery(target.getItem(GALLERY_STORAGE_KEY));
+    if (!target) return { status: 'unreadable' };
+    const raw = target.getItem(GALLERY_STORAGE_KEY);
+    if (raw === null) return { status: 'missing' };
+    const identities = parseGallery(raw);
+    return identities === null ? { status: 'unreadable' } : { status: 'saved', identities };
   } catch {
-    return [];
+    return { status: 'unreadable' };
   }
+}
+
+export function loadPersistedGallery(storage?: Storage): GalleryIdentity[] {
+  const snapshot = readGallerySnapshot(storage);
+  return snapshot.status === 'saved' ? snapshot.identities : [];
 }
 
 // =====================================================================
