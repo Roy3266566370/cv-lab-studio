@@ -93,7 +93,7 @@ const STAGE_CAPTIONS = {
 
 /** 内置样例视频（直接复用 M06 已有 H.264 资产，保证没摄像头也能秒玩全套实时推理） */
 const SAMPLE_VIDEOS = [
-  { id: 'pose', label: 'pose.mp4 · 单人姿态', path: 'data/m6-video/i3d/pose.mp4' },
+  { id: 'pose', label: 'pose.mp4 · 街头姿态', path: 'data/m6-video/i3d/pose.mp4' },
   { id: 'archery', label: 'archery.mp4 · 射箭动作', path: 'data/m6-video/i3d/archery.mp4' },
   { id: 'mot', label: 'vtest_mot.mp4 · 街景行人', path: 'data/m6-video/mot/vtest_mot.mp4' },
 ] as const;
@@ -452,7 +452,11 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
         });
         primaryPoseCenterRef.current = computePoseAnchorCenter(smoothed.points, minVisRef.current);
         const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct, {
-          raw, timeMs, minVisibility: minVisRef.current, poseSwitched: smoothed.didReset,
+          raw,
+          timeMs,
+          minVisibility: minVisRef.current,
+          poseSwitched: smoothed.didReset,
+          aspectRatio: w / h,
         });
         setActionResult(result);
         setJitterPct(smoothed.jitterReductionPct);
@@ -592,7 +596,10 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
           minVisibility: minVisRef.current,
         });
         const result = recognizer.update(smoothed.points, smoothed.jitterReductionPct, {
-          raw, timeMs: 0, minVisibility: minVisRef.current,
+          raw,
+          timeMs: 0,
+          minVisibility: minVisRef.current,
+          aspectRatio: w / h,
         });
         setActionResult(result);
         setJitterPct(smoothed.jitterReductionPct);
@@ -1739,8 +1746,18 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                       {[
                         ['左肘角', actionResult?.hasPose === false ? undefined : actionResult?.angles.leftElbowDeg],
                         ['右肘角', actionResult?.hasPose === false ? undefined : actionResult?.angles.rightElbowDeg],
-                        ['左膝角', actionResult?.hasPose === false ? undefined : actionResult?.angles.leftKneeDeg],
-                        ['右膝角', actionResult?.hasPose === false ? undefined : actionResult?.angles.rightKneeDeg],
+                        [
+                          '左膝角',
+                          actionResult?.hasPose === false || actionResult?.legValid?.left === false
+                            ? undefined
+                            : actionResult?.angles.leftKneeDeg,
+                        ],
+                        [
+                          '右膝角',
+                          actionResult?.hasPose === false || actionResult?.legValid?.right === false
+                            ? undefined
+                            : actionResult?.angles.rightKneeDeg,
+                        ],
                       ].map(([label, val]) => (
                         <div
                           key={label as string}
@@ -1880,7 +1897,7 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                     liveSubstitution={{
                       label: '当前帧实时角度代入',
                       expression: actionResult && actionResult.hasPose !== false
-                        ? `左肘 ${Math.round(actionResult.angles.leftElbowDeg)}° / 右肘 ${Math.round(actionResult.angles.rightElbowDeg)}° · 左膝 ${Math.round(actionResult.angles.leftKneeDeg)}° / 右膝 ${Math.round(actionResult.angles.rightKneeDeg)}°`
+                        ? `左肘 ${Math.round(actionResult.angles.leftElbowDeg)}° / 右肘 ${Math.round(actionResult.angles.rightElbowDeg)}° · 左膝 ${actionResult.legValid?.left === false ? '--' : `${Math.round(actionResult.angles.leftKneeDeg)}°`} / 右膝 ${actionResult.legValid?.right === false ? '--' : `${Math.round(actionResult.angles.rightKneeDeg)}°`}`
                         : '当前帧未检测到有效人体姿态',
                       result: `当前判定：${actionResult?.labelCn ?? '--'}`,
                       verdict: actionResult && actionResult.hasPose !== false ? `置信度 ${Math.round(actionResult.confidence * 100)}%` : undefined,
@@ -1961,19 +1978,22 @@ export const VideoLiveSystemLab: React.FC<AlgorithmLabProps> = ({ initialView, f
                       </div>
                       <ul className="list-disc space-y-1 pl-4" style={{ color: 'var(--text-secondary)' }}>
                         <li>
-                          <b>举双手</b>：双腕明显高于鼻尖并高出同侧肩部，保持 4 帧后放下即自动 +1 计数。
+                          <b>举双手</b>：坐姿或站姿均可；双腕明显高于鼻尖并高出同侧肩部，保持 4 帧后放下即自动 +1 计数。
                         </li>
                         <li>
                           <b>挥手打招呼</b>：坐着也可以挥手。单手抬到肩膀或脸旁，让手腕和手指留在画面内，左右来回摆动手掌。
                         </li>
                         <li>
-                          <b>双臂平举 (T-Pose)</b>：双肘伸直 ≥145°、双腕与肩同高、展开超过 2.2×肩宽。
+                          <b>双臂平举 (T-Pose)</b>：坐姿或站姿均可；双肘伸直 ≥145°、双腕与肩同高、展开超过 2.2×肩宽。
                         </li>
                         <li>
-                          <b>拉弓射箭</b>　可切换到 archery.mp4，观察后半段的动作标签。视频中检测到两人时优先分析画面中央的人。侧身遮挡时，结合多帧肘部高度与手腕相对面部的位置判定。
+                          <b>拉弓射箭</b>：可切换到 archery.mp4，观察后半段的动作标签。视频中检测到两人时优先分析画面中央的人。侧身遮挡时，结合多帧肘部高度与手腕相对面部的位置判定。
                         </li>
                         <li>
-                          <b>深蹲</b>：髋-膝-踝均完整入镜且平均膝角低于 128°，起立后自动 +1 计数。
+                          <b>深蹲</b>：髋-膝-踝均完整入镜（支持侧/斜视屈膝 &lt;128° 或正面深蹲髋部明显下沉），起立后自动 +1 计数。
+                        </li>
+                        <li>
+                          <b>开合跳</b>：全身（含双肩与双髋）入镜，1.2 秒内双臂大幅上下往复摆动并伴随身体同步起伏。
                         </li>
                         <li>
                           建议勾选「叠加显示原始抖动红点」并切换「开启高强度去抖对比」，直观对比卡尔曼平滑效果。

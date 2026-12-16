@@ -98,6 +98,15 @@ export function drawActionOverlay(
   const maxEdgeLen = torsoLen > 0.02 ? Math.max(0.45, torsoLen * 2.5) : 0.65;
   const isEdgeLengthSane = (ax: number, ay: number, bx: number, by: number) =>
     Math.hypot(ax - bx, ay - by) <= maxEdgeLen;
+  // 半身画面（如 archery.mp4）踝部出镜时，MediaPipe 常将踝部折向箭筒/腰侧产生伪小腿线，予以屏蔽
+  const isShinEdgeAnatomicallySane = (a: number, b: number, ay: number, by: number) => {
+    if ((a === 25 && b === 27) || (a === 26 && b === 28)) {
+      if (torsoLen > 0.02 && by <= ay + 0.12 * torsoLen) return false;
+      if (a === 25 && result.legValid && !result.legValid.left && by <= ay + 0.2 * torsoLen) return false;
+      if (a === 26 && result.legValid && !result.legValid.right && by <= ay + 0.2 * torsoLen) return false;
+    }
+    return true;
+  };
 
   const hasDrawablePoints = points.some((p) => isDrawable(p));
 
@@ -111,6 +120,7 @@ export function drawActionOverlay(
         const pb = points[b];
         if (!isRawDrawable(pa) || !isRawDrawable(pb)) continue;
         if (!isEdgeLengthSane(pa.rawX, pa.rawY, pb.rawX, pb.rawY)) continue;
+        if (!isShinEdgeAnatomicallySane(a, b, pa.rawY, pb.rawY)) continue;
         ctx.moveTo(mx(pa.rawX), py(pa.rawY));
         ctx.lineTo(mx(pb.rawX), py(pb.rawY));
       }
@@ -137,6 +147,7 @@ export function drawActionOverlay(
       const pb = points[b];
       if (!isDrawable(pa) || !isDrawable(pb)) continue;
       if (!isEdgeLengthSane(pa.x, pa.y, pb.x, pb.y)) continue;
+      if (!isShinEdgeAnatomicallySane(a, b, pa.y, pb.y)) continue;
       ctx.beginPath();
       ctx.moveTo(mx(pa.x), py(pa.y));
       ctx.lineTo(mx(pb.x), py(pb.y));
@@ -192,10 +203,16 @@ export function drawActionOverlay(
       if (jointTripletVisible(POSE_IDX.rightShoulder, POSE_IDX.rightElbow, POSE_IDX.rightWrist)) {
         labels.push({ idx: POSE_IDX.rightElbow, text: `${Math.round(result.angles.rightElbowDeg)}°` });
       }
-      if (jointTripletVisible(POSE_IDX.leftHip, POSE_IDX.leftKnee, POSE_IDX.leftAnkle, true)) {
+      if (
+        (!result.legValid || result.legValid.left) &&
+        jointTripletVisible(POSE_IDX.leftHip, POSE_IDX.leftKnee, POSE_IDX.leftAnkle, true)
+      ) {
         labels.push({ idx: POSE_IDX.leftKnee, text: `${Math.round(result.angles.leftKneeDeg)}°` });
       }
-      if (jointTripletVisible(POSE_IDX.rightHip, POSE_IDX.rightKnee, POSE_IDX.rightAnkle, true)) {
+      if (
+        (!result.legValid || result.legValid.right) &&
+        jointTripletVisible(POSE_IDX.rightHip, POSE_IDX.rightKnee, POSE_IDX.rightAnkle, true)
+      ) {
         labels.push({ idx: POSE_IDX.rightKnee, text: `${Math.round(result.angles.rightKneeDeg)}°` });
       }
       ctx.font = w < 420 ? 'bold 10px monospace' : 'bold 12px monospace';

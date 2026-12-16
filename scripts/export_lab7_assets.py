@@ -477,15 +477,30 @@ def _compute_focus_spot(
     width: int,
     height: int,
 ) -> dict[str, Any]:
-    """挑出主目标（置信度总和最高）并给出脚部/遮挡处的相对坐标焦点"""
+    """与前端默认人物（alphaPose[0]）对齐，找出对应 OpenPose 人物并给出脚部焦点"""
+    shared_pairs = (
+        (0, 0), (5, 5), (6, 2), (7, 6), (8, 3), (9, 7), (10, 4),
+        (11, 12), (12, 9), (13, 13), (14, 10), (15, 14), (16, 11),
+    )
 
-    def primary(people: list[dict[str, Any]]) -> dict[str, Any] | None:
-        if not people:
-            return None
-        return max(people, key=lambda p: _score_sum(p["keypoints"]))
-
-    op = primary(open_people)
-    ap = primary(alpha_people)
+    ap = alpha_people[0] if alpha_people else None
+    op: dict[str, Any] | None = None
+    if ap is not None and open_people:
+        best_dist = float("inf")
+        for cand in open_people:
+            dists = [
+                float(np.hypot(ap["keypoints"][ci][0] - cand["keypoints"][bi][0],
+                               ap["keypoints"][ci][1] - cand["keypoints"][bi][1]))
+                for ci, bi in shared_pairs
+                if ap["keypoints"][ci][2] > 0.1 and cand["keypoints"][bi][2] > 0.1
+            ]
+            if len(dists) >= 3:
+                med = float(np.median(dists))
+                if med < best_dist:
+                    best_dist = med
+                    op = cand
+    if op is None and open_people:
+        op = max(open_people, key=lambda p: _score_sum(p["keypoints"]))
 
     # 1) OpenPose 足部 6 点
     if op is not None:
@@ -644,7 +659,7 @@ I3D_VIDEOS: list[dict[str, Any]] = [
     },
     {
         "id": "pose",
-        "label": "pose.mp4（课程自采姿态演示）",
+        "label": "pose.mp4（街头多人互动 · 词表外）",
         "src": CODE_ROOT / "01_alphapose" / "images" / "pose.mp4",
         "pred_json": LAB7_ROOT
         / "练习3_I3D_结果存档"
@@ -654,7 +669,7 @@ I3D_VIDEOS: list[dict[str, Any]] = [
         "pred_key": None,
         "is_ood": True,
         "note": (
-            "分布外（OOD）误判案例：该视频为课程自采的人体姿态演示动作，不在 Kinetics-400 的 400 类词表内，"
+            "分布外（OOD）误判案例：该视频为街头多人互动场景，画面动作不在 Kinetics-400 的 400 类词表内，"
             "模型只能在词表内寻找最相近类别，因此把动作误判为 playing bagpipes（40.6%）与 tai chi（30.4%）；"
             "Top-5 概率合计不足 90%，分布明显分散，是典型的词表外输入特征。"
         ),

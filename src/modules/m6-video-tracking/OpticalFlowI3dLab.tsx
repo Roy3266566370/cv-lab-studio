@@ -120,16 +120,16 @@ const I3D_STEPS: PipelineStep[] = [
     id: 'i3d-sample',
     title: '时空片段采样与视频播放',
     summary: '切换 archery / basketball / pose 三个真实视频播放，下方分镜条展示 5 张均匀抽样的时序帧',
-    formulaTitle: '64 帧时间窗口采样',
-    formulaLatex: 'x ∈ ℝ^{3 × 64 × 224 × 224} ,  \\bar{z} = \\tfrac{1}{3} Σ_{i=1}^{3} f_{\\theta}(x_i)',
+    formulaTitle: '64 帧时间窗口采样与概率平均',
+    formulaLatex: 'x ∈ ℝ^{3 × 64 × 224 × 224} ,  \\bar{p} = \\tfrac{1}{3} Σ_{i=1}^{3} \\mathrm{softmax}(f_{\\theta}(x_i))',
     takeaway: 'I3D 的输入是「RGB × 64 帧」的时空立方体，5 张抽样帧直观呈现时间维度的输入切片',
   },
   {
     id: 'i3d-top5',
     title: 'Top-5 动作概率与 OOD 失败剖析',
     summary: '用横向柱状图展示真实 Top-5 概率分布；选中 pose.mp4 时剖析 Kinetics-400 词表外动作的分布外误判',
-    formulaTitle: 'Softmax Top-5 概率与分布外判据',
-    formulaLatex: 'P(y=k | x) = \\tfrac{e^{z_k}}{Σ_j e^{z_j}} ,  OOD: Σ_{k=1}^{5} P_{(k)} < 1',
+    formulaTitle: 'Softmax 概率与 Top-5 概率合计',
+    formulaLatex: 'P(y=k | x) = \\tfrac{e^{z_k}}{Σ_j e^{z_j}} ,  \\mathrm{Top5Sum} = Σ_{k=1}^{5} P_{(k)}',
     takeaway: '对比词表内外样本的 Top-5 分布，仅凭概率合计无法确定是否为词表外输入',
   },
 ];
@@ -192,15 +192,17 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
   const [darkSlot, setDarkSlot] = useState(true);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const assetNotice = useLabJson<FlowAsset>('data/m6-video/optical_flow.json', setFlowAsset);
-  const pairNotice = useLabResource('光流帧对', flowAsset ? () => Promise.all(
+  const needFlow = focusedMode !== 'i3d';
+  const needI3d = focusedMode !== 'flow';
+  const assetNotice = useLabJson<FlowAsset>(needFlow ? 'data/m6-video/optical_flow.json' : undefined, setFlowAsset);
+  const pairNotice = useLabResource('光流帧对', needFlow && flowAsset ? () => Promise.all(
     flowAsset.pairs.map(async (pair) => ({
       a: await loadImageAsImageData(pair.urlA, 384),
       b: await loadImageAsImageData(pair.urlB, 384),
     })),
-  ) : null, setPairImages, [flowAsset]);
+  ) : null, setPairImages, [needFlow, flowAsset]);
 
-  const videoNotice = useLabJson<I3dAsset>('data/m6-video/i3d_actions.json', setI3dAsset);
+  const videoNotice = useLabJson<I3dAsset>(needI3d ? 'data/m6-video/i3d_actions.json' : undefined, setI3dAsset);
 
   const grays = useMemo(() => {
     if (!pairImages) return null;
@@ -555,6 +557,12 @@ export const OpticalFlowI3dLab: React.FC<AlgorithmLabProps> = ({ initialView, fo
       onSpeedChange={setSpeed}
       enableMacroTour
       onReset={() => {
+        if (mode === 'i3d') {
+          setVideoId('archery');
+          setSliceCount(3);
+          setActiveSlice(1);
+          return;
+        }
         setWinRadius(4);
         setGridStep(10);
         setMinEigThresh(60);

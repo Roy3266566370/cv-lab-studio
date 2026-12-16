@@ -216,7 +216,7 @@ export const I3D_VISUALS = {
   ),
   sm: isoVisual(<IsoBarChart color={purple} mode="bars" values={[.08, .11, .6, .15, .04]} label="Softmax" />, '将每个窗口的类别 logits 变成概率。'),
   avg: isoVisual(<IsoBarChart color={cyan} mode="bars" values={[.09, .12, .54, .17, .05]} label="p̄" />, '对窗口概率求平均，双流示意中也据此融合概率。'),
-  ood: isoVisual(<IsoBarChart color={orange} mode="bars" values={[.17, .14, .22, .19, .15]} label="max p < τ ?" />, '比较最高类别概率与低置信提示阈值。'),
+  ood: isoVisual(<IsoBarChart color={orange} mode="bars" values={[.17, .14, .22, .19, .15]} label="isOodCase ?" />, '读取样本域外标注，识别词表外误判案例。'),
   top5: isoVisual(<IsoBarChart color={green} mode="bars" values={[.54, .17, .12, .09, .05]} label="Top-5" />, '按平均概率输出前五类动作。'),
   warn: isoVisual(<IsoBarChart color={red} mode="bars" values={[.16, .14, .15, .15, .13]} label="OOD" />, '平坦概率分布表示当前动作分类置信度低。'),
 };

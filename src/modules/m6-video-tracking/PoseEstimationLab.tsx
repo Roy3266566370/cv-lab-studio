@@ -11,6 +11,11 @@ import { ScenarioPresetBar } from '../../components/workbench/ScenarioPresetBar'
 import { imageDataToThumbDataUrl } from '../../core/thumbUtils';
 import type { PipelineStep, SampleImageItem } from '../../core/types';
 import { POSE_FLOWCHART } from './flowcharts';
+import {
+  computePersonFootFocus,
+  keypointsCenter,
+  matchOpenPosePerson,
+} from './poseCompareUtils';
 
 type Keypoint = [number, number, number];
 
@@ -50,7 +55,7 @@ type ModelKey = 'alpha' | 'open';
 const ALPHA_COLOR = '#38BDF8';
 const OPEN_COLOR = '#FBBF24';
 const REJECT_COLOR = '#94A3B8';
-const LOUPE_SIZE = 288;
+const LOUPE_SIZE = 320;
 const LOUPE_ZOOM = 4;
 
 const STEPS: PipelineStep[] = [
@@ -198,19 +203,6 @@ function drawHeatBlobs(
   }
 }
 
-function centerOf(kps: Keypoint[]): { x: number; y: number } {
-  let sx = 0;
-  let sy = 0;
-  let n = 0;
-  for (const k of kps) {
-    if (k[2] <= 0.05) continue;
-    sx += k[0];
-    sy += k[1];
-    n++;
-  }
-  return n > 0 ? { x: sx / n, y: sy / n } : { x: 0, y: 0 };
-}
-
 export const PoseEstimationLab: React.FC = () => {
   const [step, setStep] = useState(3);
   const [asset, setAsset] = useState<PoseCompareAsset | null>(null);
@@ -258,29 +250,33 @@ export const PoseEstimationLab: React.FC = () => {
     : 0;
   const alphaPerson = sample?.alphaPose[safeAlphaIdx] ?? null;
 
-  // Top-Down 选中的人 ↔ Bottom-Up 中位置最近的人配对
+  // Top-Down 选中的人 ↔ Bottom-Up 共享解剖关节精准配对（超出人物尺度容差则视为 Bottom-Up 未检出）
   const openIdx = useMemo(() => {
-    if (!sample || !alphaPerson) return 0;
-    const c = centerOf(alphaPerson.keypoints);
-    let best = 0;
-    let bestDist = Number.POSITIVE_INFINITY;
-    sample.openPose.forEach((p, i) => {
-      const pc = centerOf(p.keypoints);
-      const d = Math.hypot(pc.x - c.x, pc.y - c.y);
-      if (d < bestDist) {
-        bestDist = d;
-        best = i;
-      }
-    });
-    return best;
+    if (!sample || !alphaPerson) return null;
+    return matchOpenPosePerson(alphaPerson, sample.openPose);
   }, [sample, alphaPerson]);
-  const openPerson = sample?.openPose[openIdx] ?? null;
+  const openPerson = openIdx !== null ? (sample?.openPose[openIdx] ?? null) : null;
+
+  const autoFocus = useMemo(() => {
+    if (!sample) return { x: 0, y: 0, note: '' };
+    return computePersonFootFocus(
+      alphaPerson,
+      openPerson,
+      {
+        x: sample.focusSpot.x * sample.width,
+        y: sample.focusSpot.y * sample.height,
+        note: sample.focusSpot.note,
+      },
+      sample.width,
+      sample.height,
+      LOUPE_SIZE / LOUPE_ZOOM,
+    );
+  }, [sample, alphaPerson, openPerson]);
 
   const focus = useMemo(() => {
-    if (!sample) return { x: 0, y: 0 };
-    if (focusOverride) return focusOverride;
-    return { x: sample.focusSpot.x * sample.width, y: sample.focusSpot.y * sample.height };
-  }, [sample, focusOverride]);
+    if (focusOverride) return { ...focusOverride, note: '手动点击定位的 4× 放大焦点' };
+    return autoFocus;
+  }, [autoFocus, focusOverride]);
 
   const sampleItems = useMemo<SampleImageItem[]>(
     () =>
@@ -440,13 +436,26 @@ export const PoseEstimationLab: React.FC = () => {
         return;
       }
       if (kind === 'open') {
-        paintModel(ctx, 'open', identity, {
-          boxes: false,
-          heat: false,
-          edges: true,
-          points: true,
-          radius: 3.4,
-        });
+        if (openPerson) {
+          paintModel(ctx, 'open', identity, {
+            boxes: false,
+            heat: false,
+            edges: true,
+            points: true,
+            radius: 3.4,
+          });
+        } else {
+          ctx.save();
+          const msg = `OpenPose 未检出人物 #${safeAlphaIdx + 1}（Bottom-Up 漏检）`;
+          ctx.font = 'bold 12px sans-serif';
+          const tw = ctx.measureText(msg).width + 16;
+          const bx = Math.max(8, (W - tw) / 2);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+          ctx.fillRect(bx, 10, tw, 24);
+          ctx.fillStyle = OPEN_COLOR;
+          ctx.fillText(msg, bx + 8, 26);
+          ctx.restore();
+        }
         return;
       }
 
@@ -494,6 +503,7 @@ export const PoseEstimationLab: React.FC = () => {
     confThresh,
     alphaPerson,
     openPerson,
+    safeAlphaIdx,
     compareMode,
     selectedJoint,
     focus,
@@ -543,19 +553,23 @@ export const PoseEstimationLab: React.FC = () => {
     );
     if (hit >= 0) {
       setAlphaIdx(hit);
+      setFocusOverride(null);
       return;
     }
     let nearest = -1;
     let nearestDist = Number.POSITIVE_INFINITY;
     sample.alphaPose.forEach((p, i) => {
-      const c = centerOf(p.keypoints);
+      const c = keypointsCenter(p.keypoints);
       const d = Math.hypot(c.x - ix, c.y - iy);
       if (d < nearestDist) {
         nearestDist = d;
         nearest = i;
       }
     });
-    if (nearest >= 0) setAlphaIdx(nearest);
+    if (nearest >= 0) {
+      setAlphaIdx(nearest);
+      setFocusOverride(null);
+    }
   };
 
   const auditItems = useMemo<AuditFilterItem[]>(() => {
@@ -825,6 +839,7 @@ export const PoseEstimationLab: React.FC = () => {
                     onClick={() => {
                       setAlphaIdx(i);
                       setSelectedJoint(null);
+                      setFocusOverride(null);
                     }}
                     className="mono cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-bold"
                     style={
@@ -950,13 +965,23 @@ export const PoseEstimationLab: React.FC = () => {
                 <div className="text-[9px]" style={{ color: 'var(--text-muted)' }}>
                   配对 Bottom-Up
                 </div>
-                <div className="mono font-bold">#{openIdx + 1}</div>
+                <div className="mono font-bold">
+                  {openIdx !== null ? `#${openIdx + 1}` : '未检出'}
+                </div>
               </div>
             </div>
 
             <div className="mono rounded bg-white/70 p-2 leading-relaxed">
-              焦点 ({focus.x.toFixed(0)}, {focus.y.toFixed(0)}) · {sample?.focusSpot.note ?? ''}
+              焦点 ({focus.x.toFixed(0)}, {focus.y.toFixed(0)}) · {focus.note}
             </div>
+            {openIdx === null && (
+              <div
+                className="rounded-lg px-2 py-1.5 text-[11px] leading-relaxed"
+                style={{ background: 'rgba(245,158,11,0.12)', color: 'var(--sem-anchor)' }}
+              >
+                OpenPose（Bottom-Up）未检出当前选中人物 #{safeAlphaIdx + 1}，可切换至 COCO-17 查看 AlphaPose 检出明细，或选择其他人物对比双模型差异。
+              </div>
+            )}
           </div>
 
           <AuditFilterPanel

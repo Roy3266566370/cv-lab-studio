@@ -748,8 +748,10 @@ export class OnlinePoseKalmanSmoother {
 // 骨骼几何特征提取
 // ---------------------------------------------------------------------
 export interface PoseGeometry {
-  /** 关键点是否齐备可用 */
+  /** 全身躯干及双臂关键点（含双髋）是否齐备可用 */
   valid: boolean;
+  /** 上半身关键点（鼻、双肩、双肘、双腕）是否齐备可用（用于坐姿近景举双手 / T-Pose） */
+  upperBodyValid: boolean;
   /** 肩-肘-腕夹角（°） */
   leftElbowDeg: number;
   rightElbowDeg: number;
@@ -817,11 +819,12 @@ function angleDegAt(
   a: PoseLandmark2D | undefined,
   b: PoseLandmark2D | undefined,
   c: PoseLandmark2D | undefined,
+  aspectRatio = 1,
 ): number {
   if (!a || !b || !c) return 180;
-  const ux = a.x - b.x;
+  const ux = (a.x - b.x) * aspectRatio;
   const uy = a.y - b.y;
-  const vx = c.x - b.x;
+  const vx = (c.x - b.x) * aspectRatio;
   const vy = c.y - b.y;
   const nu = Math.hypot(ux, uy);
   const nv = Math.hypot(vx, vy);
@@ -830,8 +833,12 @@ function angleDegAt(
   return (Math.acos(cos) * 180) / Math.PI;
 }
 
-/** 提取骨骼几何特征；关键点缺失或标记无效时返回 valid=false 的安全默认值 */
-export function extractPoseGeometry(landmarks: PoseLandmark2D[]): PoseGeometry {
+/**
+ * 提取骨骼几何特征；传入画幅宽高比 aspectRatio (W/H) 将归一化坐标还原为等比例几何空间，
+ * 避免 16:9 / 9:16 画面扭曲肘膝夹角与肩宽/躯干比例；关键点缺失时返回安全默认值。
+ */
+export function extractPoseGeometry(landmarks: PoseLandmark2D[], aspectRatio = 1): PoseGeometry {
+  const ar = Number.isFinite(aspectRatio) && aspectRatio > 0.1 ? aspectRatio : 1;
   const p = (idx: number): PoseLandmark2D | undefined => {
     const pt = landmarks[idx];
     if (!pt || (pt as Partial<SmoothedPosePoint>).valid === false) return undefined;
@@ -851,21 +858,31 @@ export function extractPoseGeometry(landmarks: PoseLandmark2D[]): PoseGeometry {
   const lAnkle = p(POSE_IDX.leftAnkle);
   const rAnkle = p(POSE_IDX.rightAnkle);
 
-  const valid = Boolean(
-    nose && lShoulder && rShoulder && lElbow && rElbow && lWrist && rWrist && lHip && rHip,
+  const upperBodyValid = Boolean(
+    nose && lShoulder && rShoulder && lElbow && rElbow && lWrist && rWrist,
   );
+  const valid = Boolean(upperBodyValid && lHip && rHip);
 
   const shoulderCenterX = lShoulder && rShoulder ? (lShoulder.x + rShoulder.x) / 2 : 0;
   const shoulderCenterY = lShoulder && rShoulder ? (lShoulder.y + rShoulder.y) / 2 : 0;
   const hipCenterX = lHip && rHip ? (lHip.x + rHip.x) / 2 : 0;
   const hipCenterY = lHip && rHip ? (lHip.y + rHip.y) / 2 : 0;
 
-  // 尺度无关基准：肩中点到髋中点距离（加下限保护避免除零）
-  const torsoScale = Math.max(1e-4, Math.hypot(shoulderCenterX - hipCenterX, shoulderCenterY - hipCenterY));
   const shoulderWidth = Math.max(
     1e-4,
-    lShoulder && rShoulder ? Math.hypot(lShoulder.x - rShoulder.x, lShoulder.y - rShoulder.y) : 0,
+    lShoulder && rShoulder
+      ? Math.hypot((lShoulder.x - rShoulder.x) * ar, lShoulder.y - rShoulder.y)
+      : 0,
   );
+  // 尺度无关基准：优先取肩中点到髋中点距离；坐姿近景无髋部时按肩宽 / 鼻肩距估算躯干尺度
+  const torsoScale =
+    lShoulder && rShoulder && lHip && rHip
+      ? Math.max(1e-4, Math.hypot((shoulderCenterX - hipCenterX) * ar, shoulderCenterY - hipCenterY))
+      : Math.max(
+          1e-4,
+          shoulderWidth * 1.25,
+          nose && lShoulder && rShoulder ? Math.abs(shoulderCenterY - nose.y) * 2.2 : 0,
+        );
 
   const noseX = nose?.x ?? 0;
   const noseY = nose?.y ?? 0;
@@ -876,8 +893,8 @@ export function extractPoseGeometry(landmarks: PoseLandmark2D[]): PoseGeometry {
   const leftShoulderY = lShoulder?.y ?? 0;
   const rightShoulderY = rShoulder?.y ?? 0;
 
-  const leftKneeDeg = angleDegAt(lHip, lKnee, lAnkle);
-  const rightKneeDeg = angleDegAt(rHip, rKnee, rAnkle);
+  const leftKneeDeg = angleDegAt(lHip, lKnee, lAnkle, ar);
+  const rightKneeDeg = angleDegAt(rHip, rKnee, rAnkle, ar);
 
   // 下肢合法性校验：必须髋/膝/踝均高可见度且非卡尔曼纯外推、均在画幅内（避开底边截断）、踝显著低于膝、膝角处于生理范围
   const checkLegValid = (
@@ -911,10 +928,11 @@ export function extractPoseGeometry(landmarks: PoseLandmark2D[]): PoseGeometry {
 
   return {
     valid,
-    leftElbowDeg: angleDegAt(lShoulder, lElbow, lWrist),
-    rightElbowDeg: angleDegAt(rShoulder, rElbow, rWrist),
-    leftShoulderDeg: angleDegAt(lHip, lShoulder, lElbow),
-    rightShoulderDeg: angleDegAt(rHip, rShoulder, rElbow),
+    upperBodyValid,
+    leftElbowDeg: angleDegAt(lShoulder, lElbow, lWrist, ar),
+    rightElbowDeg: angleDegAt(rShoulder, rElbow, rWrist, ar),
+    leftShoulderDeg: angleDegAt(lHip, lShoulder, lElbow, ar),
+    rightShoulderDeg: angleDegAt(rHip, rShoulder, rElbow, ar),
     leftKneeDeg,
     rightKneeDeg,
     torsoScale,
@@ -929,7 +947,7 @@ export function extractPoseGeometry(landmarks: PoseLandmark2D[]): PoseGeometry {
     leftShoulderY,
     rightShoulderX: rShoulder?.x ?? 0,
     rightShoulderY,
-    wristSpanX: Math.abs(leftWristX - rightWristX),
+    wristSpanX: Math.abs(leftWristX - rightWristX) * ar,
     leftWristAboveNose: noseY - leftWristY,
     rightWristAboveNose: noseY - rightWristY,
     leftWristAboveShoulder: leftShoulderY - leftWristY,
@@ -986,6 +1004,8 @@ export interface ActionFrameResult {
   /** 7 类近 12 帧加权平滑置信度分布（与 smoothedAction / confidence 严格一致） */
   smoothedScores: Record<ActionClass, number>;
   angles: ActionAngles;
+  /** 左右腿是否完整入镜且解剖合理（供画布隐藏半身视频的伪膝角标注） */
+  legValid?: { left: boolean; right: boolean };
   counters: ActionCounters;
   /** 中文一句几何判定依据 */
   reason: string;
@@ -994,6 +1014,7 @@ export interface ActionFrameResult {
 }
 
 interface HistoryFrame {
+  timeMs: number;
   rawAction: ActionClass;
   scores: Record<ActionClass, number>;
   reason: string;
@@ -1004,8 +1025,9 @@ interface HistoryFrame {
   torsoScale: number;
 }
 
-const WINDOW_SIZE = 24;
+const WINDOW_SIZE = 60;
 const VOTE_FRAMES = 12;
+const JUMP_WINDOW_MS = 1200;
 interface WaveSample {
   timeMs: number;
   side: 'left' | 'right';
@@ -1021,6 +1043,8 @@ interface ActionObservation {
   minVisibility?: number;
   /** 本帧是否发生了跟踪目标切换（用于清空时序滑窗、防止跨人误触发挥手/开合跳） */
   poseSwitched?: boolean;
+  /** 当前视频/图像画幅宽高比 (width / height)，用于消除 16:9 / 9:16 归一化坐标拉伸畸变 */
+  aspectRatio?: number;
 }
 
 const WAVE_WINDOW_MS = 1100;
@@ -1096,7 +1120,8 @@ export function selectPrimaryPose(
 }
 
 /** 只用原始观测判断侧身遮挡，避免把卡尔曼外推的手腕当成可见关节。 */
-function profileEvidence({ raw, minVisibility = 0.5 }: ActionObservation) {
+function profileEvidence({ raw, minVisibility = 0.5, aspectRatio = 1 }: ActionObservation) {
+  const ar = Number.isFinite(aspectRatio) && aspectRatio > 0.1 ? aspectRatio : 1;
   const left = inView(raw[POSE_IDX.leftWrist], minVisibility);
   const right = inView(raw[POSE_IDX.rightWrist], minVisibility);
   if (left === right) return;
@@ -1109,10 +1134,10 @@ function profileEvidence({ raw, minVisibility = 0.5 }: ActionObservation) {
   if (!required.every((i) => inView(raw[i], minVisibility))) return;
   // 远侧肘腕只能提供辅助证据，完全丢失、出框或手臂下垂时不推断动作。
   if (!inView(raw[farElbow], 0.02) || !inView(raw[farWrist], 0.02)) return;
-  const g = extractPoseGeometry(raw);
+  const g = extractPoseGeometry(raw, ar);
   const ts = g.torsoScale;
   if (g.shoulderWidth > 0.4 * ts || g.hipCenterY - g.shoulderCenterY < 0.85 * ts) return;
-  const faceDistance = Math.hypot(raw[wrist].x - g.noseX, raw[wrist].y - g.noseY) / ts;
+  const faceDistance = Math.hypot((raw[wrist].x - g.noseX) * ar, raw[wrist].y - g.noseY) / ts;
   const height = (i: number) => (g.shoulderCenterY - raw[i].y) / ts;
   if (faceDistance >= 0.35 || height(wrist) <= 0.05 || Math.abs(height(elbow)) >= 0.25 ||
       Math.abs(height(farElbow)) >= 0.38 || Math.abs(height(farWrist)) >= 0.45 ||
@@ -1150,7 +1175,6 @@ function swingAmplitude(xs: number[]): number {
   }
   return amplitude;
 }
-const JUMP_LOOKBACK = 16;
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -1199,16 +1223,21 @@ export class OnlineActionRecognizer {
           leftKneeDeg: 180,
           rightKneeDeg: 180,
         },
+        legValid: { left: false, right: false },
         counters: { ...this.counters },
-        reason: '当前画面未检测到有效人体姿态（远景小目标或遮挡时可靠近镜头或切换单人姿态样例）。',
+        reason: '当前画面未检测到有效人体姿态（远景小目标或遮挡时可靠近镜头或切换姿态样例）。',
         jitterReductionPct,
       };
     }
 
-    const g = extractPoseGeometry(landmarks);
-    const input = observation ?? {
+    const ar = Number.isFinite(observation?.aspectRatio) && (observation?.aspectRatio ?? 0) > 0.1
+      ? observation!.aspectRatio!
+      : 1;
+    const g = extractPoseGeometry(landmarks, ar);
+    const input: ActionObservation = observation ?? {
       raw: landmarks,
       timeMs: (this.profileSamples.at(-1)?.timeMs ?? 0) + 1000 / 30,
+      aspectRatio: ar,
     };
     // 循环播放、回看或多人场景目标切换时，上一段的投票与轨迹不能带入新画面。
     if (input.poseSwitched || input.timeMs < (this.profileSamples.at(-1)?.timeMs ?? 0)) {
@@ -1220,7 +1249,7 @@ export class OnlineActionRecognizer {
     const bothWristsVisible = [POSE_IDX.leftWrist, POSE_IDX.rightWrist].every(
       (idx) => inView(input.raw[idx], input.minVisibility ?? 0.5),
     );
-    const rawScores = this.scoreFrame(g, waveScore, bothWristsVisible, profile);
+    const rawScores = this.scoreFrame(g, waveScore, bothWristsVisible, profile, input.timeMs);
 
     // 归一化为 7 类置信度分布
     const sum = ACTION_CLASSES.reduce((acc, k) => acc + rawScores[k], 0);
@@ -1241,6 +1270,7 @@ export class OnlineActionRecognizer {
 
     // 写入历史滑窗
     this.history.push({
+      timeMs: input.timeMs,
       rawAction,
       scores,
       reason: rawReason,
@@ -1306,6 +1336,7 @@ export class OnlineActionRecognizer {
         leftKneeDeg: g.leftKneeDeg,
         rightKneeDeg: g.rightKneeDeg,
       },
+      legValid: { left: g.leftLegValidForSquat, right: g.rightLegValidForSquat },
       counters: { ...this.counters },
       reason,
       jitterReductionPct,
@@ -1343,7 +1374,13 @@ export class OnlineActionRecognizer {
   // -------------------------------------------------------------------
   // 7 类白盒打分规则
   // -------------------------------------------------------------------
-  private scoreFrame(g: PoseGeometry, waveScore: number, bothWristsVisible: boolean, profile: boolean): Record<ActionClass, number> {
+  private scoreFrame(
+    g: PoseGeometry,
+    waveScore: number,
+    bothWristsVisible: boolean,
+    profile: boolean,
+    timeMs: number,
+  ): Record<ActionClass, number> {
     const baseline = 0.02;
     const raw: Record<ActionClass, number> = {
       hands_up: baseline,
@@ -1356,11 +1393,18 @@ export class OnlineActionRecognizer {
     };
     raw.waving = Math.max(baseline, waveScore);
     const ts = g.torsoScale;
-    if (g.valid && bothWristsVisible) {
+    // 举双手与双臂平举仅依赖上半身关键点，坐姿近景（无髋部入镜）亦可稳定识别
+    if (g.upperBodyValid && bothWristsVisible) {
       raw.hands_up = Math.max(baseline, this.scoreHandsUp(g, ts));
       raw.t_pose = Math.max(baseline, this.scoreTPose(g, ts));
+    }
+    if (g.valid && bothWristsVisible) {
       raw.archery = Math.max(baseline, this.scoreArchery(g, ts));
-      raw.jumping_jack = Math.max(baseline, this.scoreJumpingJack(ts));
+      raw.jumping_jack = Math.max(baseline, this.scoreJumpingJack(g, ts, timeMs));
+      // 动态开合跳高点双腕也会高于鼻尖，抑制静态举双手抢分与误计数
+      if (raw.jumping_jack > 0.7) {
+        raw.hands_up = Math.min(raw.hands_up, 0.35);
+      }
     }
     if (g.valid) raw.squat = Math.max(baseline, this.scoreSquat(g));
 
@@ -1410,7 +1454,8 @@ export class OnlineActionRecognizer {
   }
 
   /** 用原始手部轨迹保留快速换向，横向距离按肩宽归一化，适应半身和宽屏画面。 */
-  private scoreWaving({ raw, timeMs, minVisibility = 0.5 }: ActionObservation): number {
+  private scoreWaving({ raw, timeMs, minVisibility = 0.5, aspectRatio = 1 }: ActionObservation): number {
+    const ar = Number.isFinite(aspectRatio) && aspectRatio > 0.1 ? aspectRatio : 1;
     const visible = (p?: PoseLandmark2D): p is PoseLandmark2D => inView(p, minVisibility);
     const left = raw[POSE_IDX.leftShoulder];
     const right = raw[POSE_IDX.rightShoulder];
@@ -1447,7 +1492,7 @@ export class OnlineActionRecognizer {
     if (visible(finger) && visible(pinky)) {
       const dx = (finger.x + pinky.x) / 2 - wrist.x;
       const dy = wrist.y - (finger.y + pinky.y) / 2;
-      if (dy > 0.035) palmTilt = Math.atan2(dx, dy);
+      if (dy > 0.035) palmTilt = Math.atan2(dx * ar, dy);
     }
     const anchor = visible(shoulder) ? shoulder : nose;
     if (previous?.side !== side || previous.anchorIsNose !== (anchor === nose)) this.waveSamples = [];
@@ -1495,7 +1540,9 @@ export class OnlineActionRecognizer {
       drawElbowY: number,
       drawWristY: number,
       drawWristAboveNose: number,
+      bowShoulderY: number,
       bowWristY: number,
+      bowWristAboveNose: number,
     ): number => {
       if (drawElbowDeg < 15 || drawElbowDeg > 115) return 0;
       if (bowElbowDeg < 120) return 0;
@@ -1506,6 +1553,9 @@ export class OnlineActionRecognizer {
       if (drawShoulderY - drawElbowY < -0.35 * ts) return 0;
       if (drawShoulderY - drawWristY < -0.3 * ts) return 0;
       if (drawWristAboveNose > 0.35 * ts) return 0;
+      // 排除单手高举过头（如举牌/挥物）或持弓臂垂落造成的误判
+      if (bowWristAboveNose > 0.4 * ts) return 0;
+      if (bowShoulderY - bowWristY < -0.45 * ts) return 0;
 
       const bowLifted = g.hipCenterY - bowWristY >= 0.12 * ts || bowShoulderDeg >= 35;
       if (!bowLifted) return 0;
@@ -1525,7 +1575,9 @@ export class OnlineActionRecognizer {
         g.rightElbowY,
         g.rightWristY,
         g.rightWristAboveNose,
+        g.leftShoulderY,
         g.leftWristY,
+        g.leftWristAboveNose,
       ),
       evalLateral(
         g.leftElbowDeg,
@@ -1536,7 +1588,9 @@ export class OnlineActionRecognizer {
         g.leftElbowY,
         g.leftWristY,
         g.leftWristAboveNose,
+        g.rightShoulderY,
         g.rightWristY,
+        g.rightWristAboveNose,
       ),
     );
 
@@ -1575,41 +1629,59 @@ export class OnlineActionRecognizer {
     return Math.max(lateralScore, sideProfileScore);
   }
 
-  /** 深蹲：髋-膝-踝须完整高可见度入镜，且大腿明显前倾下压（排除站姿下垂腿/半身截断误判） */
+  /** 深蹲：髋-膝-踝须完整高可见度入镜，支持侧/斜视屈膝角判定与正面深蹲大腿投影收缩判定 */
   private scoreSquat(g: PoseGeometry): number {
     const lOk = g.leftLegValidForSquat;
     const rOk = g.rightLegValidForSquat;
-    let kneeAngle: number | null = null;
-    let limit = 128;
     if (lOk && rOk) {
-      // 若一侧完全伸直（>150°）或大腿仍近垂直（平均垂直投影 > 0.62×躯干），则非深蹲
-      if (Math.max(g.leftKneeDeg, g.rightKneeDeg) > 150) return 0;
       const avgDrop = (g.leftThighDropRatio + g.rightThighDropRatio) / 2;
-      if (avgDrop > 0.62) return 0;
-      kneeAngle = (g.leftKneeDeg + g.rightKneeDeg) / 2;
-    } else if (lOk) {
+      const avgKnee = (g.leftKneeDeg + g.rightKneeDeg) / 2;
+
+      // 路径 1：侧视 / 斜视标准屈膝深蹲
+      let angleScore = 0;
+      if (Math.max(g.leftKneeDeg, g.rightKneeDeg) <= 150 && avgDrop <= 0.62 && avgKnee < 128) {
+        angleScore = 0.72 + 0.28 * clamp01((128 - avgKnee) / 40);
+      }
+
+      // 路径 2：正对镜头深蹲（需为正面站姿且双膝均有一定屈曲，排除单腿直立行走或宽松衣裙造成的误判）
+      let frontDropScore = 0;
+      if (
+        g.shoulderWidth >= 0.38 * g.torsoScale &&
+        avgDrop <= 0.35 &&
+        Math.max(g.leftThighDropRatio, g.rightThighDropRatio) <= 0.42 &&
+        Math.max(g.leftKneeDeg, g.rightKneeDeg) <= 165
+      ) {
+        frontDropScore = 0.72 + 0.28 * clamp01((0.35 - avgDrop) / 0.25);
+      }
+      return Math.max(angleScore, frontDropScore);
+    }
+
+    let kneeAngle: number | null = null;
+    const limit = 115;
+    if (lOk) {
       // 单侧可见（纯侧视深蹲）需满足更严格屈膝与大腿下压条件，且另一侧不可明显伸直站立
       if (g.leftThighDropRatio > 0.55) return 0;
       if (g.rightKneeVisibility >= 0.4 && g.rightKneeDeg > 145) return 0;
       kneeAngle = g.leftKneeDeg;
-      limit = 115;
     } else if (rOk) {
       if (g.rightThighDropRatio > 0.55) return 0;
       if (g.leftKneeVisibility >= 0.4 && g.leftKneeDeg > 145) return 0;
       kneeAngle = g.rightKneeDeg;
-      limit = 115;
     }
     if (kneeAngle === null || kneeAngle >= limit) return 0;
     const sat = clamp01((limit - kneeAngle) / 40);
     return 0.72 + 0.28 * sat;
   }
 
-  /** 开合跳：近 16 帧双腕垂直往复摆幅大（须含方向反转，排除单程抬臂举弓），且伴随躯干明显上下起伏 */
-  private scoreJumpingJack(ts: number): number {
-    const slice = this.history.slice(-JUMP_LOOKBACK);
-    if (slice.length < 8) return 0;
-    const ly = slice.map((h) => h.leftWristY);
-    const ry = slice.map((h) => h.rightWristY);
+  /** 开合跳：近 1.2 秒时间窗内双腕垂直往复摆幅大（含方向反转）且伴随躯干上下起伏（帧率无关） */
+  private scoreJumpingJack(g: PoseGeometry, ts: number, timeMs: number): number {
+    const recent = this.history.filter(
+      (h) => timeMs >= h.timeMs && timeMs - h.timeMs <= JUMP_WINDOW_MS,
+    );
+    const ly = [...recent.map((h) => h.leftWristY), g.leftWristY];
+    const ry = [...recent.map((h) => h.rightWristY), g.rightWristY];
+    if (ly.length < 6) return 0;
+
     const ampL = Math.max(...ly) - Math.min(...ly);
     const ampR = Math.max(...ry) - Math.min(...ry);
     if (ampL <= 0.55 * ts || ampR <= 0.55 * ts) return 0;
@@ -1633,8 +1705,8 @@ export class OnlineActionRecognizer {
     };
     if (countReversals(ly) < 1 || countReversals(ry) < 1) return 0;
 
-    const hip = slice.map((h) => h.hipCenterY);
-    const shoulder = slice.map((h) => h.shoulderCenterY);
+    const hip = [...recent.map((h) => h.hipCenterY), g.hipCenterY];
+    const shoulder = [...recent.map((h) => h.shoulderCenterY), g.shoulderCenterY];
     const bodyAmp = Math.max(
       Math.max(...hip) - Math.min(...hip),
       Math.max(...shoulder) - Math.min(...shoulder),
@@ -1642,7 +1714,7 @@ export class OnlineActionRecognizer {
     if (bodyAmp <= 0.06 * ts) return 0;
 
     const sat = clamp01((Math.min(ampL, ampR) / ts - 0.55) / 0.5);
-    return 0.7 + 0.3 * sat;
+    return 0.72 + 0.28 * sat;
   }
 
   // -------------------------------------------------------------------
@@ -1659,12 +1731,12 @@ export class OnlineActionRecognizer {
       this.squatArmed = false;
     }
 
-    // 举双手：保持 ≥ 4 帧后放下
+    // 举双手：保持 ≥ 4 帧后放下（若紧接着转入开合跳，则不误计为静态举双手）
     if (rawAction === 'hands_up') {
       this.handsUpStreak++;
       if (this.handsUpStreak >= 4) this.handsUpArmed = true;
     } else {
-      if (this.handsUpArmed) this.counters.handsUp++;
+      if (this.handsUpArmed && rawAction !== 'jumping_jack') this.counters.handsUp++;
       this.handsUpStreak = 0;
       this.handsUpArmed = false;
     }
@@ -1707,10 +1779,16 @@ export class OnlineActionRecognizer {
         }
         return `侧身举弓瞄准（左肘 ${fmt(g.leftElbowDeg)}° / 右肘 ${fmt(g.rightElbowDeg)}°，双臂抬至肩颌高度） → 拉弓射箭`;
       }
-      case 'squat':
-        return `髋-膝-踝完整可见，平均膝角 ${fmt((g.leftKneeDeg + g.rightKneeDeg) / 2)}°（左 ${fmt(g.leftKneeDeg)}° / 右 ${fmt(g.rightKneeDeg)}°），低于 128° 门限 → 深蹲`;
+      case 'squat': {
+        const avgKnee = (g.leftKneeDeg + g.rightKneeDeg) / 2;
+        const avgDrop = (g.leftThighDropRatio + g.rightThighDropRatio) / 2;
+        if (g.leftLegValidForSquat && g.rightLegValidForSquat && avgKnee >= 128) {
+          return `正面深蹲：髋-膝-踝完整可见，大腿垂直投影收缩至 ${avgDrop.toFixed(2)}×躯干尺度 → 深蹲`;
+        }
+        return `髋-膝-踝完整可见，平均膝角 ${fmt(avgKnee)}°（左 ${fmt(g.leftKneeDeg)}° / 右 ${fmt(g.rightKneeDeg)}°），低于 128° 门限 → 深蹲`;
+      }
       case 'jumping_jack':
-        return `近 ${JUMP_LOOKBACK} 帧双腕垂直摆幅大且髋/肩同步上下起伏 → 开合跳`;
+        return `近 ${JUMP_WINDOW_MS / 1000} 秒内双腕大幅上下往复且髋/肩同步起伏 → 开合跳`;
       case 'standing':
       default:
         return `肘角 ${fmt(g.leftElbowDeg)}°/${fmt(g.rightElbowDeg)}°、膝角 ${fmt(g.leftKneeDeg)}°/${fmt(g.rightKneeDeg)}° 均未触发任何动作门限 → 自然站立`;

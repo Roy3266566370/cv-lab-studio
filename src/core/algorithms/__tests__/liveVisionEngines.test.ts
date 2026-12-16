@@ -578,6 +578,142 @@ describe('OnlineActionRecognizer 在线动作识别', () => {
     expect(res.rawAction).toBe('hands_up');
     expect(res.scores.hands_up).toBeGreaterThan(0.5);
   });
+
+  it('16:9 宽屏下按画幅宽高比校正角度，真实 120° 侧身深蹲不漏检且单手高举不误判射箭', () => {
+    const ar = 16 / 9;
+    // 构造 16:9 画面中真实 120° 屈膝的侧身深蹲：大腿相对水平倾角 30°（Δx_px/H = 0.866*L, Δy/H = 0.5*L）
+    const squat16x9 = basePose();
+    const L = 0.2;
+    const kneeDx = (L * Math.cos(Math.PI / 6)) / ar;
+    const kneeDy = L * Math.sin(Math.PI / 6);
+    squat16x9[POSE_IDX.leftHip] = { x: 0.48, y: 0.52, visibility: 0.95 };
+    squat16x9[POSE_IDX.rightHip] = { x: 0.52, y: 0.52, visibility: 0.95 };
+    squat16x9[POSE_IDX.leftKnee] = { x: 0.48 + kneeDx, y: 0.52 + kneeDy, visibility: 0.95 };
+    squat16x9[POSE_IDX.rightKnee] = { x: 0.52 + kneeDx, y: 0.52 + kneeDy, visibility: 0.95 };
+    squat16x9[POSE_IDX.leftAnkle] = { x: 0.48 + kneeDx, y: 0.52 + kneeDy + L, visibility: 0.95 };
+    squat16x9[POSE_IDX.rightAnkle] = { x: 0.52 + kneeDx, y: 0.52 + kneeDy + L, visibility: 0.95 };
+
+    // 未校正时会被误拉大到 ~135.8°；校正后精确回到 120°
+    expect(extractPoseGeometry(squat16x9, 1).leftKneeDeg).toBeGreaterThan(133);
+    expect(extractPoseGeometry(squat16x9, ar).leftKneeDeg).toBeCloseTo(120, 1);
+
+    const rec = new OnlineActionRecognizer();
+    let res = rec.update(squat16x9, 0, { raw: squat16x9, timeMs: 0, aspectRatio: ar });
+    for (let k = 1; k <= 12; k++) {
+      res = rec.update(squat16x9, 0, { raw: squat16x9, timeMs: k * 33, aspectRatio: ar });
+    }
+    expect(res.smoothedAction).toBe('squat');
+    expect(res.legValid).toEqual({ left: true, right: true });
+
+    // 正面 16:9 单臂高举纸牌、另一臂微弯于胸前，不应误判为拉弓射箭
+    const signHold = basePose();
+    signHold[POSE_IDX.leftShoulder] = { x: 0.45, y: 0.3, visibility: 0.95 };
+    signHold[POSE_IDX.rightShoulder] = { x: 0.55, y: 0.3, visibility: 0.95 };
+    signHold[POSE_IDX.leftElbow] = { x: 0.4, y: 0.16, visibility: 0.95 };
+    signHold[POSE_IDX.leftWrist] = { x: 0.36, y: 0.04, visibility: 0.95 }; // 远高于头顶
+    signHold[POSE_IDX.rightElbow] = { x: 0.58, y: 0.38, visibility: 0.95 };
+    signHold[POSE_IDX.rightWrist] = { x: 0.53, y: 0.34, visibility: 0.95 };
+    const rec2 = new OnlineActionRecognizer();
+    let signRes = rec2.update(signHold, 0, { raw: signHold, timeMs: 0, aspectRatio: ar });
+    for (let k = 1; k <= 12; k++) {
+      signRes = rec2.update(signHold, 0, { raw: signHold, timeMs: k * 33, aspectRatio: ar });
+    }
+    expect(signRes.smoothedAction).not.toBe('archery');
+  });
+
+  it('坐姿近景（无髋部入镜）也能稳定识别举双手并计数，且支持双臂平举', () => {
+    const stripHips = (pts: PoseLandmark2D[]) => {
+      const next = pts.map((p) => ({ ...p }));
+      for (const idx of [POSE_IDX.leftHip, POSE_IDX.rightHip, POSE_IDX.leftKnee, POSE_IDX.rightKnee, POSE_IDX.leftAnkle, POSE_IDX.rightAnkle]) {
+        next[idx] = { x: 0.5, y: 1.25, visibility: 0.05 };
+      }
+      return next;
+    };
+    const smoother = new OnlinePoseKalmanSmoother();
+    const rec = new OnlineActionRecognizer();
+
+    const seatedHandsUp = stripHips(handsUpPose());
+    const seatedBase = stripHips(basePose());
+    const seatedTPose = stripHips(tPosePose());
+
+    let res = rec.update(smoother.update(seatedHandsUp, SMOOTHER_OPTS).points, 0, { raw: seatedHandsUp, timeMs: 0 });
+    for (let k = 1; k <= 12; k++) {
+      const sm = smoother.update(seatedHandsUp, SMOOTHER_OPTS);
+      res = rec.update(sm.points, 0, { raw: seatedHandsUp, timeMs: k * 33 });
+    }
+    expect(res.smoothedAction).toBe('hands_up');
+    expect(res.labelCn).toBe('举双手');
+
+    for (let k = 13; k <= 24; k++) {
+      const sm = smoother.update(seatedBase, SMOOTHER_OPTS);
+      res = rec.update(sm.points, 0, { raw: seatedBase, timeMs: k * 33 });
+    }
+    expect(res.counters.handsUp).toBe(1);
+
+    const recT = new OnlineActionRecognizer();
+    const smootherT = new OnlinePoseKalmanSmoother();
+    let resT = recT.update(smootherT.update(seatedTPose, SMOOTHER_OPTS).points, 0, { raw: seatedTPose, timeMs: 0 });
+    for (let k = 1; k <= 12; k++) {
+      const sm = smootherT.update(seatedTPose, SMOOTHER_OPTS);
+      resT = recT.update(sm.points, 0, { raw: seatedTPose, timeMs: k * 33 });
+    }
+    expect(resT.smoothedAction).toBe('t_pose');
+    expect(resT.labelCn).toBe('双臂平举 (T-Pose)');
+  });
+
+  it('正面深蹲（双膝前屈、大腿投影显著收缩）可准确识别并计数', () => {
+    const frontSquat = basePose();
+    // 正面对镜头下蹲：髋显著下沉靠近膝，膝略外展但 2D 投影膝角仍 > 140°
+    frontSquat[POSE_IDX.leftHip] = { x: 0.45, y: 0.66, visibility: 0.95 };
+    frontSquat[POSE_IDX.rightHip] = { x: 0.55, y: 0.66, visibility: 0.95 };
+    frontSquat[POSE_IDX.leftKnee] = { x: 0.43, y: 0.73, visibility: 0.95 };
+    frontSquat[POSE_IDX.rightKnee] = { x: 0.57, y: 0.73, visibility: 0.95 };
+    frontSquat[POSE_IDX.leftAnkle] = { x: 0.45, y: 0.9, visibility: 0.95 };
+    frontSquat[POSE_IDX.rightAnkle] = { x: 0.55, y: 0.9, visibility: 0.95 };
+
+    const g = extractPoseGeometry(frontSquat);
+    expect(g.leftKneeDeg).toBeGreaterThan(140);
+    expect(g.leftThighDropRatio).toBeLessThan(0.35);
+
+    const rec = new OnlineActionRecognizer();
+    for (let k = 0; k < 6; k++) rec.update(basePose(), 0, { raw: basePose(), timeMs: k * 33 });
+    let res = rec.update(frontSquat, 0, { raw: frontSquat, timeMs: 200 });
+    for (let k = 1; k <= 12; k++) {
+      res = rec.update(frontSquat, 0, { raw: frontSquat, timeMs: 200 + k * 33 });
+    }
+    expect(res.smoothedAction).toBe('squat');
+    expect(res.reason).toContain('正面深蹲');
+
+    for (let k = 1; k <= 12; k++) {
+      res = rec.update(basePose(), 0, { raw: basePose(), timeMs: 700 + k * 33 });
+    }
+    expect(res.counters.squat).toBe(1);
+  });
+
+  it.each([30, 60])('开合跳 jumping_jack 在 %s FPS 时间窗下稳定识别且不误计举双手', (fps) => {
+    const rec = new OnlineActionRecognizer();
+    const dt = 1000 / fps;
+    let sawJumpingJack = false;
+    let last = rec.update(basePose(), 0, { raw: basePose(), timeMs: 0 });
+    const totalFrames = Math.round(fps * 2.2);
+    for (let k = 1; k <= totalFrames; k++) {
+      const t = k * dt;
+      // 周期约 0.8s 的标准开合跳：双腕大幅上下往复 + 躯干同步起伏
+      const phase = (2 * Math.PI * t) / 800;
+      const up = (1 - Math.cos(phase)) / 2; // 0 -> 1 -> 0
+      const pts = basePose();
+      const bounce = -0.04 * up;
+      for (const p of pts) p.y += bounce;
+      pts[POSE_IDX.leftWrist] = { x: 0.34 + 0.08 * up, y: 0.54 - 0.44 * up + bounce, visibility: 0.95 };
+      pts[POSE_IDX.rightWrist] = { x: 0.66 - 0.08 * up, y: 0.54 - 0.44 * up + bounce, visibility: 0.95 };
+      pts[POSE_IDX.leftElbow] = { x: 0.34, y: 0.42 - 0.22 * up + bounce, visibility: 0.95 };
+      pts[POSE_IDX.rightElbow] = { x: 0.66, y: 0.42 - 0.22 * up + bounce, visibility: 0.95 };
+      last = rec.update(pts, 0, { raw: pts, timeMs: t });
+      if (last.smoothedAction === 'jumping_jack') sawJumpingJack = true;
+    }
+    expect(sawJumpingJack).toBe(true);
+    expect(last.counters.handsUp).toBe(0);
+  });
 });
 
 // =====================================================================

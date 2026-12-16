@@ -50,6 +50,11 @@ export function useLabImage(src: string | undefined, size: number, apply: (image
     () => createSyntheticCalibrationImageData(size, Math.round(size * 2 / 3)));
 }
 
-export function useLabJson<T>(path: string, apply: (data: T) => void) {
-  return useLabResource(`实验数据 ${path.split('/').pop()} `, () => loadJsonAsset<T>(path), apply, [path]);
+export function useLabJson<T>(path: string | undefined, apply: (data: T) => void) {
+  return useLabResource(
+    `实验数据 ${path?.split('/').pop() ?? ''} `,
+    path ? () => loadJsonAsset<T>(path) : null,
+    apply,
+    [path],
+  );
 }
